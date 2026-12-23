@@ -101,3 +101,13 @@ Deploy via Render using [render.yaml](render.yaml) or locally via [docker-compos
 - **No Direct NPCI/Bank Account Verification**: Syntactic VPA validity, brand similarity, and Gemini AI heuristics never prove account ownership, existence, or NPCI registration.
 - **Synthetic Training Data**: Synthetic datasets generated for ML training (`backend/ml/datasets/synthetic/`) are not verified real-world VPAs and always carry `source_verified=False` if imported.
 - **Advisory Interventions**: ScamScanner provides risk scores, warnings, and victim-prepared 1930 supporting dossiers; it does not freeze bank accounts or submit official I4C complaints automatically.
+
+## Mobile App (`mobile/`)
+
+Android-first Flutter client (`scam_scanner` / `com.scamscanner.app`) for QR/link/SMS pre-check interception, Android Share Sheet intake, post-debit 1930 dossier generation, and community scam reporting:
+
+```bash
+cd mobile
+flutter pub get
+flutter run
+```
