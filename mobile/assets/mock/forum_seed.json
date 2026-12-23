@@ -1,0 +1,192 @@
+[
+  {
+    "id": "rep_001",
+    "masked_reporter": "r***k@okaxis",
+    "reporter_account_id": "acc_demo_rohan",
+    "reporter_display_name": "Rohan Mehta",
+    "reporter_trust_tier": "CONTRIBUTOR",
+    "is_anonymous": false,
+    "payee_vpa": "besc0m@okaxis",
+    "payee_name": "BESCOM Electric (Lookalike)",
+    "amount_inr": 4850,
+    "category": "Fake Bill / KYC",
+    "description": "WhatsApp disconnection notice with AutoPay mandate link pretending to be electricity board.",
+    "utr_masked": "4356****9182",
+    "utr_verified": true,
+    "community_status": "UNVERIFIED_CAUTION",
+    "report_count": 3,
+    "upvotes": 14,
+    "corroborations": 3,
+    "disputes": 0,
+    "created_at": "2026-12-21T14:20:00+05:30",
+    "attachments": [
+      {
+        "id": "att_001_a",
+        "source_type": "asset",
+        "path_or_url": "assets/mock/evidence_bescom_sms.png",
+        "caption": "Redacted SMS threatening power cut within 2 hours",
+        "is_sensitive": false
+      },
+      {
+        "id": "att_001_b",
+        "source_type": "asset",
+        "path_or_url": "assets/mock/evidence_kyc_receipt.png",
+        "caption": "Masked mandate attempt screenshot",
+        "is_sensitive": true
+      }
+    ],
+    "comments": [
+      {
+        "id": "cmt_001_1",
+        "report_id": "rep_001",
+        "account_id": "acc_demo_ananya",
+        "author_display_name": "Ananya Kulkarni",
+        "author_trust_tier": "TRUSTED_REPORTER",
+        "is_anonymous": false,
+        "body": "Lookalike character 0 instead of o in besc0m@okaxis. Real BESCOM billers show BBPS merchant verification.",
+        "happened_to_me_too": true,
+        "created_at": "2026-12-21T15:05:00+05:30"
+      },
+      {
+        "id": "cmt_001_2",
+        "report_id": "rep_001",
+        "parent_comment_id": "cmt_001_1",
+        "account_id": "acc_demo_rohan",
+        "author_display_name": "Rohan Mehta",
+        "author_trust_tier": "CONTRIBUTOR",
+        "is_anonymous": false,
+        "body": "Yes! Caller also pressured my dad on WhatsApp voice call to approve immediately.",
+        "happened_to_me_too": false,
+        "created_at": "2026-12-21T15:24:00+05:30"
+      }
+    ]
+  },
+  {
+    "id": "rep_002",
+    "masked_reporter": "a***4@ybl",
+    "reporter_account_id": "acc_demo_ananya",
+    "reporter_display_name": "Ananya Kulkarni",
+    "reporter_trust_tier": "TRUSTED_REPORTER",
+    "is_anonymous": false,
+    "payee_vpa": "cyber.verify99@axl",
+    "payee_name": "Cyber Verification Desk",
+    "amount_inr": 15000,
+    "category": "Digital Arrest",
+    "description": "Caller posed as courier & police official on video call demanding immediate 'escrow verification' transfer.",
+    "utr_masked": "4355****7741",
+    "utr_verified": true,
+    "community_status": "EVIDENCE_WEIGHTED_BLOCK",
+    "report_count": 21,
+    "upvotes": 68,
+    "corroborations": 21,
+    "disputes": 1,
+    "created_at": "2026-12-21T03:18:00+05:30",
+    "attachments": [
+      {
+        "id": "att_002_a",
+        "source_type": "asset",
+        "path_or_url": "assets/mock/evidence_digital_arrest.png",
+        "caption": "Redacted impersonation call log & demand notice",
+        "is_sensitive": true
+      }
+    ],
+    "comments": [
+      {
+        "id": "cmt_002_1",
+        "report_id": "rep_002",
+        "account_id": "acc_member_312",
+        "author_display_name": "Priya Nair",
+        "author_trust_tier": "CONTRIBUTOR",
+        "is_anonymous": true,
+        "body": "Received the exact same FedEx Mumbai parcel script at 1:40 AM. Filed 1930 packet with UTR.",
+        "happened_to_me_too": true,
+        "created_at": "2026-12-21T08:15:00+05:30"
+      }
+    ]
+  },
+  {
+    "id": "rep_003",
+    "masked_reporter": "m***1@oksbi",
+    "reporter_account_id": "acc_member_205",
+    "reporter_display_name": "Manish Verma",
+    "reporter_trust_tier": "TRUSTED_REPORTER",
+    "is_anonymous": false,
+    "payee_vpa": "kyc.refunddesk@ybl",
+    "payee_name": "Bank KYC Refund",
+    "amount_inr": 1999,
+    "category": "AutoPay Trap",
+    "description": "SMS promised cashback/refund; scanning link opened a recurring UPI mandate instead of incoming credit.",
+    "utr_masked": "4354****3309",
+    "utr_verified": true,
+    "community_status": "EVIDENCE_WEIGHTED_BLOCK",
+    "report_count": 16,
+    "upvotes": 49,
+    "corroborations": 16,
+    "disputes": 0,
+    "created_at": "2026-12-20T19:45:00+05:30",
+    "attachments": [
+      {
+        "id": "att_003_a",
+        "source_type": "asset",
+        "path_or_url": "assets/mock/evidence_kyc_receipt.png",
+        "caption": "Mandate creation screen disguised as cashback claim",
+        "is_sensitive": false
+      }
+    ],
+    "comments": []
+  },
+  {
+    "id": "rep_004",
+    "masked_reporter": "s***7@icici",
+    "reporter_account_id": "acc_member_419",
+    "reporter_display_name": "Sneha Rao",
+    "reporter_trust_tier": "NEW_MEMBER",
+    "is_anonymous": false,
+    "payee_vpa": "flash.deals24@oksbi",
+    "payee_name": "Flash Deals Store",
+    "amount_inr": 2400,
+    "category": "QR Phish",
+    "description": "Pre-filled gallery QR shared over Telegram claiming limited-time electronics clearance.",
+    "utr_masked": "4354****6025",
+    "utr_verified": true,
+    "community_status": "UNVERIFIED_CAUTION",
+    "report_count": 2,
+    "upvotes": 9,
+    "corroborations": 2,
+    "disputes": 1,
+    "created_at": "2026-12-20T16:10:00+05:30",
+    "attachments": [],
+    "comments": []
+  },
+  {
+    "id": "rep_005",
+    "masked_reporter": "p***2@paytm",
+    "reporter_account_id": "acc_demo_ananya",
+    "reporter_display_name": "Ananya Kulkarni",
+    "reporter_trust_tier": "TRUSTED_REPORTER",
+    "is_anonymous": true,
+    "payee_vpa": "task.bonus88@ibl",
+    "payee_name": "Global Review Tasks",
+    "amount_inr": 7500,
+    "category": "Task Scam",
+    "description": "Prepaid hotel-review task group required escalating UPI deposits to unlock frozen wallet balance.",
+    "utr_masked": "4353****1194",
+    "utr_verified": true,
+    "community_status": "EVIDENCE_WEIGHTED_BLOCK",
+    "report_count": 27,
+    "upvotes": 83,
+    "corroborations": 27,
+    "disputes": 2,
+    "created_at": "2026-12-19T22:05:00+05:30",
+    "attachments": [
+      {
+        "id": "att_005_a",
+        "source_type": "asset",
+        "path_or_url": "assets/mock/evidence_task_qr.png",
+        "caption": "Task group wallet unlock screenshot",
+        "is_sensitive": true
+      }
+    ],
+    "comments": []
+  }
+]

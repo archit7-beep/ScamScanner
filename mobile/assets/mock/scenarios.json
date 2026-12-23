@@ -1,0 +1,340 @@
+[
+  {
+    "id": "normal_chai",
+    "title": "Normal ₹40 Chai",
+    "subtitle": "Routine low-value QR at local tea stall",
+    "request": {
+      "tx_id": "TXN_DEMO_001",
+      "raw_uri": "upi://pay?pa=chaispot.upi@okicici&pn=Chai%20Point%20Corner&am=40&mc=5814",
+      "payee_vpa": "chaispot.upi@okicici",
+      "untrusted_pn": "Chai Point Corner",
+      "amount_inr": 40,
+      "txn_type": "PAY",
+      "mcc": "5814",
+      "signature_present": true,
+      "caller_source": "CAMERA_QR",
+      "context": {
+        "is_active_call": false,
+        "sim_changed_24h": false,
+        "is_new_device": false,
+        "client_city": "Pune",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_001",
+      "risk_score": 12,
+      "risk_tier": "LOW",
+      "recommended_action": "ALLOW",
+      "verified_legal_name": "Chai Point Corner (Registered Merchant)",
+      "community_status": "VERIFIED_MERCHANT",
+      "reason_codes": [
+        {
+          "code": "LOW_AMOUNT_MICRO_TXN",
+          "label": "Small routine payment (INR 40)",
+          "points": 4
+        },
+        {
+          "code": "MCC_CATEGORY_MATCH",
+          "label": "Merchant category matches food & beverage",
+          "points": 4
+        },
+        {
+          "code": "SIGNED_INTENT_PRESENT",
+          "label": "Signed merchant QR payload verified",
+          "points": 4
+        }
+      ],
+      "latency_ms": 3.4,
+      "cluster_nodes": [],
+      "cluster_edges": []
+    }
+  },
+  {
+    "id": "lookalike_bescom",
+    "title": "Lookalike BESCOM",
+    "subtitle": "Brand homoglyph VPA + AutoPay mandate via WhatsApp",
+    "request": {
+      "tx_id": "TXN_DEMO_002",
+      "raw_uri": "upi://pay?pa=besc0m@okaxis&pn=BESCOM%20Electric&am=4850&mc=4900",
+      "payee_vpa": "besc0m@okaxis",
+      "untrusted_pn": "BESCOM Electric",
+      "amount_inr": 4850,
+      "txn_type": "MANDATE",
+      "mcc": "4900",
+      "signature_present": false,
+      "caller_source": "WHATSAPP_SHARE",
+      "context": {
+        "is_active_call": true,
+        "sim_changed_24h": false,
+        "is_new_device": true,
+        "client_city": "Pune",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_002",
+      "risk_score": 88,
+      "risk_tier": "HIGH",
+      "recommended_action": "RECOMMEND_1HR_HOLD",
+      "verified_legal_name": "Unregistered Personal Account",
+      "community_status": "UNVERIFIED_CAUTION",
+      "reason_codes": [
+        {
+          "code": "BRAND_HOMOGLYPH",
+          "label": "Lookalike VPA ('besc0m' vs 'bescom')",
+          "points": 32
+        },
+        {
+          "code": "MANDATE_TRAP",
+          "label": "Recurring AutoPay mandate detected",
+          "points": 26
+        },
+        {
+          "code": "MCC_P2P_MISMATCH",
+          "label": "Merchant code on personal account",
+          "points": 18
+        },
+        {
+          "code": "WHATSAPP_ACTIVE_CALL",
+          "label": "Shared link opened during active voice call",
+          "points": 12
+        }
+      ],
+      "latency_ms": 4.2,
+      "cluster_nodes": [
+        { "id": "n1", "label": "besc0m@okaxis", "role": "PAYEE" },
+        { "id": "n2", "label": "exit.mule@ybl", "role": "LINKED_HOP" }
+      ],
+      "cluster_edges": [
+        { "from": "n1", "to": "n2", "amount_inr": 4500, "delta_sec": 18 }
+      ]
+    }
+  },
+  {
+    "id": "mandate_trap",
+    "title": "AutoPay Mandate Trap",
+    "subtitle": "Fake KYC refund disguised as recurring debit mandate",
+    "request": {
+      "tx_id": "TXN_DEMO_003",
+      "raw_uri": "upi://mandate?pa=kyc.refunddesk@ybl&pn=Bank%20KYC%20Refund&am=1999",
+      "payee_vpa": "kyc.refunddesk@ybl",
+      "untrusted_pn": "Bank KYC Refund",
+      "amount_inr": 1999,
+      "txn_type": "MANDATE",
+      "mcc": "",
+      "signature_present": false,
+      "caller_source": "SMS_PASTE",
+      "context": {
+        "is_active_call": false,
+        "sim_changed_24h": false,
+        "is_new_device": false,
+        "client_city": "Mumbai",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_003",
+      "risk_score": 82,
+      "risk_tier": "HIGH",
+      "recommended_action": "RECOMMEND_1HR_HOLD",
+      "verified_legal_name": "Unverified Individual VPA",
+      "community_status": "EVIDENCE_WEIGHTED_BLOCK",
+      "reason_codes": [
+        {
+          "code": "MANDATE_TRAP",
+          "label": "upi://mandate creates recurring auto-debit instead of refund",
+          "points": 34
+        },
+        {
+          "code": "REFUND_DECOY_LANGUAGE",
+          "label": "Payee display name claims 'KYC Refund'",
+          "points": 28
+        },
+        {
+          "code": "UNSIGNED_DEEP_LINK",
+          "label": "No bank-signed merchant signature attached",
+          "points": 20
+        }
+      ],
+      "latency_ms": 3.8,
+      "cluster_nodes": [
+        { "id": "n1", "label": "kyc.refunddesk@ybl", "role": "PAYEE" },
+        { "id": "n2", "label": "cashout.hub@okaxis", "role": "LINKED_HOP" }
+      ],
+      "cluster_edges": [
+        { "from": "n1", "to": "n2", "amount_inr": 1950, "delta_sec": 24 }
+      ]
+    }
+  },
+  {
+    "id": "three_am_call_sim_swap",
+    "title": "3 AM Call + SIM Swap",
+    "subtitle": "Late-night digital arrest coercion with recent SIM change",
+    "request": {
+      "tx_id": "TXN_DEMO_004",
+      "raw_uri": "upi://pay?pa=cyber.verify99@axl&pn=Cyber%20Verification%20Desk&am=15000",
+      "payee_vpa": "cyber.verify99@axl",
+      "untrusted_pn": "Cyber Verification Desk",
+      "amount_inr": 15000,
+      "txn_type": "PAY",
+      "mcc": "",
+      "signature_present": false,
+      "caller_source": "WHATSAPP_SHARE",
+      "context": {
+        "is_active_call": true,
+        "sim_changed_24h": true,
+        "is_new_device": true,
+        "client_city": "Bengaluru",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_004",
+      "risk_score": 94,
+      "risk_tier": "HIGH",
+      "recommended_action": "BLOCK",
+      "verified_legal_name": "Flagged Mule Cluster Node",
+      "community_status": "EVIDENCE_WEIGHTED_BLOCK",
+      "reason_codes": [
+        {
+          "code": "ACTIVE_CALL_COERCION",
+          "label": "Payment initiated while on an active unknown call",
+          "points": 30
+        },
+        {
+          "code": "SIM_SWAP_RECENT_24H",
+          "label": "SIM change detected within the past 24 hours",
+          "points": 28
+        },
+        {
+          "code": "LATE_NIGHT_3AM_ANOMALY",
+          "label": "High-value transfer during 02:00–04:00 risk window",
+          "points": 20
+        },
+        {
+          "code": "AUTHORITY_IMPERSONATION",
+          "label": "Government/police verification decoy pattern",
+          "points": 16
+        }
+      ],
+      "latency_ms": 4.9,
+      "cluster_nodes": [
+        { "id": "n1", "label": "cyber.verify99@axl", "role": "PAYEE" },
+        { "id": "n2", "label": "relay.hop4@okicici", "role": "LINKED_HOP" },
+        { "id": "n3", "label": "exit.vault@ybl", "role": "EXIT_NODE" }
+      ],
+      "cluster_edges": [
+        { "from": "n1", "to": "n2", "amount_inr": 14800, "delta_sec": 12 },
+        { "from": "n2", "to": "n3", "amount_inr": 14500, "delta_sec": 29 }
+      ]
+    }
+  },
+  {
+    "id": "velocity_spike",
+    "title": "Lookup Velocity Spike",
+    "subtitle": "Rapidly shared gallery QR with elevated check velocity",
+    "request": {
+      "tx_id": "TXN_DEMO_005",
+      "raw_uri": "upi://pay?pa=flash.deals24@oksbi&pn=Flash%20Deals%20Store&am=2400&mc=5999",
+      "payee_vpa": "flash.deals24@oksbi",
+      "untrusted_pn": "Flash Deals Store",
+      "amount_inr": 2400,
+      "txn_type": "PAY",
+      "mcc": "5999",
+      "signature_present": false,
+      "caller_source": "GALLERY_QR",
+      "context": {
+        "is_active_call": false,
+        "sim_changed_24h": false,
+        "is_new_device": false,
+        "client_city": "Hyderabad",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_005",
+      "risk_score": 56,
+      "risk_tier": "MEDIUM",
+      "recommended_action": "RECOMMEND_30S_PAUSE",
+      "verified_legal_name": "Unverified Sole Proprietor",
+      "community_status": "UNVERIFIED_CAUTION",
+      "reason_codes": [
+        {
+          "code": "LOOKUP_VELOCITY_SPIKE",
+          "label": "42 risk checks against this VPA in the past 15 minutes",
+          "points": 26
+        },
+        {
+          "code": "FIRST_TIME_PAYEE_GALLERY",
+          "label": "First payment to unverified QR imported from gallery",
+          "points": 18
+        },
+        {
+          "code": "UNSIGNED_QR_PAYLOAD",
+          "label": "Merchant QR lacks verifiable digital signature",
+          "points": 12
+        }
+      ],
+      "latency_ms": 3.9,
+      "cluster_nodes": [
+        { "id": "n1", "label": "flash.deals24@oksbi", "role": "PAYEE" },
+        { "id": "n2", "label": "dispatch.acc@paytm", "role": "LINKED_HOP" }
+      ],
+      "cluster_edges": [
+        { "from": "n1", "to": "n2", "amount_inr": 2200, "delta_sec": 45 }
+      ]
+    }
+  },
+  {
+    "id": "verified_merchant",
+    "title": "Verified Merchant",
+    "subtitle": "Signed supermarket checkout QR with verified legal entity",
+    "request": {
+      "tx_id": "TXN_DEMO_006",
+      "raw_uri": "upi://pay?pa=dmart.retail@icici&pn=Avenue%20Supermarts%20Ltd&am=650&mc=5411&sign=VERIFIED_SIG_DEMO",
+      "payee_vpa": "dmart.retail@icici",
+      "untrusted_pn": "Avenue Supermarts Ltd",
+      "amount_inr": 650,
+      "txn_type": "PAY",
+      "mcc": "5411",
+      "signature_present": true,
+      "caller_source": "CAMERA_QR",
+      "context": {
+        "is_active_call": false,
+        "sim_changed_24h": false,
+        "is_new_device": false,
+        "client_city": "Pune",
+        "stop_switch_active": false
+      }
+    },
+    "verdict": {
+      "tx_id": "TXN_DEMO_006",
+      "risk_score": 8,
+      "risk_tier": "LOW",
+      "recommended_action": "ALLOW",
+      "verified_legal_name": "Avenue Supermarts Ltd (NPCI Verified Merchant)",
+      "community_status": "VERIFIED_MERCHANT",
+      "reason_codes": [
+        {
+          "code": "NPCI_VERIFIED_MERCHANT",
+          "label": "Verified retail entity matches legal bank registration",
+          "points": 3
+        },
+        {
+          "code": "SIGNED_QR_VALID",
+          "label": "Cryptographic merchant QR signature present",
+          "points": 3
+        },
+        {
+          "code": "HISTORICAL_CLEAN_VOLUME",
+          "label": "Consistent merchant settlement history with zero mule links",
+          "points": 2
+        }
+      ],
+      "latency_ms": 2.9,
+      "cluster_nodes": [],
+      "cluster_edges": []
+    }
+  }
+]

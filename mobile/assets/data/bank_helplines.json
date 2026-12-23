@@ -1,0 +1,25 @@
+{
+  "lastUpdatedNote": "Verified against user-confirmed samples. Re-verify numbers periodically against official bank websites or the back of your debit card.",
+  "national": {
+    "cybercrimeHelpline": "1930",
+    "portal": "cybercrime.gov.in"
+  },
+  "banks": [
+    {
+      "bankName": "SBI",
+      "aliases": ["SBI", "STATE BANK OF INDIA", "SBIUPI", "CBSSBI"],
+      "callHelplines": ["1800111109", "18001234"],
+      "smsBlockNumbers": [],
+      "dltTags": ["SBIUPI", "CBSSBI", "SBIINB", "SBIPSG"],
+      "verificationStatus": "USER_CONFIRMED_SAMPLE"
+    },
+    {
+      "bankName": "CanaraBank",
+      "aliases": ["CANARABANK", "CANARA BANK", "CANARA", "CANBNK"],
+      "callHelplines": [],
+      "smsBlockNumbers": ["9901771222"],
+      "dltTags": ["CANBNK", "CANARA"],
+      "verificationStatus": "USER_CONFIRMED_SAMPLE"
+    }
+  ]
+}

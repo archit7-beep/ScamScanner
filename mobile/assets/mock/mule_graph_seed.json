@@ -1,0 +1,40 @@
+{
+  "besc0m@okaxis": {
+    "nodes": [
+      { "id": "n1", "label": "besc0m@okaxis", "role": "PAYEE" },
+      { "id": "n2", "label": "exit.mule@ybl", "role": "LINKED_HOP" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "amount_inr": 4500, "delta_sec": 18 }
+    ]
+  },
+  "kyc.refunddesk@ybl": {
+    "nodes": [
+      { "id": "n1", "label": "kyc.refunddesk@ybl", "role": "PAYEE" },
+      { "id": "n2", "label": "cashout.hub@okaxis", "role": "LINKED_HOP" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "amount_inr": 1950, "delta_sec": 24 }
+    ]
+  },
+  "cyber.verify99@axl": {
+    "nodes": [
+      { "id": "n1", "label": "cyber.verify99@axl", "role": "PAYEE" },
+      { "id": "n2", "label": "relay.hop4@okicici", "role": "LINKED_HOP" },
+      { "id": "n3", "label": "exit.vault@ybl", "role": "EXIT_NODE" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "amount_inr": 14800, "delta_sec": 12 },
+      { "from": "n2", "to": "n3", "amount_inr": 14500, "delta_sec": 29 }
+    ]
+  },
+  "flash.deals24@oksbi": {
+    "nodes": [
+      { "id": "n1", "label": "flash.deals24@oksbi", "role": "PAYEE" },
+      { "id": "n2", "label": "dispatch.acc@paytm", "role": "LINKED_HOP" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "amount_inr": 2200, "delta_sec": 45 }
+    ]
+  }
+}
