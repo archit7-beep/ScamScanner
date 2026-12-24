@@ -314,9 +314,17 @@ void main() {
     testWidgets('proceeds smoothly to Verdict when gallery image has no QR but OCR finds clean VPA', (
       WidgetTester tester,
     ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       await tester.runAsync(() async {
         await rootBundle.loadString('assets/mock/scenarios.json');
         await rootBundle.loadString('assets/mock/mule_graph_seed.json');
+        await rootBundle.loadString('assets/mock/forum_seed.json');
       });
 
       final ocrResult = ImageExtractionResult(
@@ -351,9 +359,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.byKey(const Key('home_tile_check_image')));
       await tester.tap(find.byKey(const Key('home_tile_check_image')));
+      await tester.pump();
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pumpAndSettle();
 

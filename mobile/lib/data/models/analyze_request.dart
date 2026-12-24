@@ -101,7 +101,7 @@ class AnalyzeRequest {
           callerSource.trim().isNotEmpty ? callerSource.trim() : 'unknown',
       'sim_changed_24h': context.simChanged24h,
       'is_new_device': context.isNewDevice,
-      'is_odd_hour': timestamp.hour >= 0 && timestamp.hour < 5,
+      'is_odd_hour': timestamp.hour >= 1 && timestamp.hour <= 4,
     };
   }
 
