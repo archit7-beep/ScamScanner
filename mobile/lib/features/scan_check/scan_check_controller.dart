@@ -57,6 +57,7 @@ class DemoScenarioPreset {
   AnalyzeRequest toRequest({
     required String txId,
     required DemoContextToggles toggles,
+    DateTime Function()? clock,
   }) {
     final mergedContext = AnalyzeContext(
       isActiveCall: defaultContext.isActiveCall || toggles.isActiveCall,
@@ -78,7 +79,7 @@ class DemoScenarioPreset {
       signaturePresent: signaturePresent,
       callerSource: callerSource,
       context: mergedContext,
-      timestamp: toggles.effectiveTimestamp(),
+      timestamp: toggles.effectiveTimestamp(clock: clock),
     );
   }
 }
@@ -115,14 +116,9 @@ class DemoContextToggles {
     );
   }
 
-  DateTime effectiveTimestamp() {
-    final now = DateTime.now();
+  DateTime effectiveTimestamp({DateTime Function()? clock}) {
+    final now = (clock ?? DateTime.now)();
     if (!is3AmClock) {
-      // Keep demo daytime scenarios immune to real wall-clock 01:00-04:59 checks
-      // unless the user explicitly enables the 3:00 AM Clock context toggle.
-      if (now.hour >= 1 && now.hour <= 4) {
-        return DateTime(now.year, now.month, now.day, 14, now.minute);
-      }
       return now;
     }
     return DateTime(now.year, now.month, now.day, 3, 0);
@@ -144,6 +140,9 @@ class DemoContextToggles {
     );
   }
 }
+
+/// Injectable local wall-clock provider (defaults to `DateTime.now`).
+final appClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 final demoScenariosProvider = FutureProvider<List<DemoScenarioPreset>>((ref) async {
   final raw = await rootBundle.loadString('assets/mock/scenarios.json');

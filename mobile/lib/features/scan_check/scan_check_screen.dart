@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -242,6 +243,12 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
   }
 
   Future<void> _onPickFromGallery() async {
+    if (kDebugMode) {
+      debugPrint(
+        '[HOME_TAP] checkImage tapped busy=${_isGalleryPicking || _isAnalyzing} '
+        '(picking=$_isGalleryPicking, analyzing=$_isAnalyzing)',
+      );
+    }
     if (_isGalleryPicking || _isAnalyzing) return;
     setState(() {
       _isGalleryPicking = true;
@@ -250,87 +257,85 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
       _inputError = null;
       _apiError = null;
     });
+
+    String? decodedQr;
+    ImageExtractionResult? ocrResult;
+
     try {
       final gateway = ref.read(qrScanGatewayProvider);
       if (gateway case final QrImageIntelligenceGateway pipelineGateway) {
         if (mounted) setState(() => _galleryChecklistStage = 1);
         final result = await pipelineGateway.pickAndExtractGalleryImage();
-        if (!mounted) return;
-        if (result == null) {
-          setState(() {
-            _showGalleryChecklist = false;
-            _isGalleryPicking = false;
-          });
-          return;
-        }
+        if (!mounted || result == null) return;
 
         if (result.kind == ImageExtractionKind.qrFound &&
             result.qrRaw != null &&
             result.qrRaw!.isNotEmpty) {
+          if (mounted) setState(() => _galleryChecklistStage = 3);
+          decodedQr = result.qrRaw!;
+        } else if (result.kind == ImageExtractionKind.ocrTextFound) {
+          if (mounted) setState(() => _galleryChecklistStage = 2);
+          ocrResult = result;
+        } else if (mounted) {
+          setState(() {
+            _inputError = result.failureReason ??
+                'No readable QR code or UPI text found in the selected image.';
+          });
+        }
+      } else {
+        if (mounted) setState(() => _galleryChecklistStage = 1);
+        final raw = await gateway.pickAndDecodeGalleryQr();
+        if (!mounted || raw == null) {
+          // Cancelled by user; finally will clear busy flags.
+        } else if (raw.isEmpty) {
+          setState(() {
+            _inputError = 'No readable QR code found in the selected image.';
+          });
+        } else {
           setState(() => _galleryChecklistStage = 3);
-          await _analyzeRawInput(result.qrRaw!, callerSource: 'GALLERY_QR');
-          return;
+          decodedQr = raw;
         }
-
-        if (result.kind == ImageExtractionKind.ocrTextFound) {
-          setState(() => _galleryChecklistStage = 2);
-          await _handleImageOcrFallbackResult(result);
-          return;
-        }
-
-        setState(() {
-          _showGalleryChecklist = false;
-          _inputError = result.failureReason ??
-              'No readable QR code or UPI text found in the selected image.';
-        });
-        return;
       }
-
-      if (mounted) setState(() => _galleryChecklistStage = 1);
-      final raw = await gateway.pickAndDecodeGalleryQr();
-      if (!mounted) return;
-      if (raw == null) {
-        setState(() {
-          _showGalleryChecklist = false;
-          _isGalleryPicking = false;
-        });
-        return;
-      }
-      if (raw.isEmpty) {
-        setState(() {
-          _showGalleryChecklist = false;
-          _inputError = 'No readable QR code found in the selected image.';
-        });
-        return;
-      }
-      setState(() => _galleryChecklistStage = 3);
-      await _analyzeRawInput(raw, callerSource: 'GALLERY_QR');
     } on PlatformException catch (error) {
       if (!mounted) return;
       setState(() {
-        _showGalleryChecklist = false;
         _inputError = error.message ?? 'Could not open gallery image picker.';
       });
     } on MobileScannerBarcodeException catch (error) {
       if (!mounted) return;
       setState(() {
-        _showGalleryChecklist = false;
         _inputError =
             error.message ?? 'Could not decode a QR code from this image.';
       });
     } on UnsupportedError catch (error) {
       if (!mounted) return;
       setState(() {
-        _showGalleryChecklist = false;
         _inputError = error.message ?? 'Image QR scanning is unsupported here.';
       });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _inputError = 'Could not inspect image: $error';
+      });
     } finally {
+      if (kDebugMode) {
+        debugPrint('[HOME_STATE] reset galleryPicking=false checklist=false');
+      }
+      // Always release gallery-picking and checklist overlay BEFORE navigating
+      // or opening follow-up sheets so returning to Home never leaves buttons locked.
       if (mounted) {
         setState(() {
           _isGalleryPicking = false;
           _showGalleryChecklist = false;
         });
       }
+    }
+
+    if (!mounted) return;
+    if (decodedQr != null) {
+      await _analyzeRawInput(decodedQr, callerSource: 'GALLERY_QR');
+    } else if (ocrResult != null) {
+      await _handleImageOcrFallbackResult(ocrResult);
     }
   }
 
@@ -416,20 +421,36 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
 
   /// Explicit tap-only clipboard read (never called automatically on launch).
   Future<void> _onCheckCopiedText() async {
-    if (_isAnalyzing) return;
-    final data = await Clipboard.getData('text/plain');
-    final text = data?.text?.trim() ?? '';
-    if (!mounted) return;
-    if (text.isEmpty) {
-      setState(() => _inputError = 'Clipboard is empty.');
-      return;
+    if (kDebugMode) {
+      debugPrint('[HOME_TAP] pasteClipboard tapped busy=$_isAnalyzing');
     }
-    _pasteController.text = text;
-    setState(() => _inputError = null);
-    await _onCheckPastedInput();
+    if (_isAnalyzing) return;
+    try {
+      final data = await Clipboard.getData('text/plain');
+      final text = data?.text?.trim() ?? '';
+      if (!mounted) return;
+      if (text.isEmpty) {
+        setState(() => _inputError = 'Clipboard is empty.');
+        return;
+      }
+      _pasteController.text = text;
+      setState(() => _inputError = null);
+      await _onCheckPastedInput();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _inputError = error.message ?? 'Could not read clipboard.';
+      });
+    }
   }
 
   Future<void> _onCheckPastedInput() async {
+    if (kDebugMode) {
+      debugPrint(
+        '[HOME_TAP] upiSubmit tapped busy=$_isAnalyzing '
+        'textLen=${_pasteController.text.length}',
+      );
+    }
     final rawText = _pasteController.text;
     final extraction = TextIntelligenceExtractor.extract(rawText);
 
@@ -660,12 +681,13 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
       return;
     }
     final toggles = ref.read(demoContextTogglesProvider);
+    final clock = ref.read(appClockProvider);
     final txId = 'TXN_CLIENT_${(_clientSeq++).toString().padLeft(3, '0')}';
     final request = candidate.toAnalyzeRequest(
       txId: txId,
       callerSource: callerSource,
       context: toggles.toAnalyzeContext(),
-      timestamp: toggles.effectiveTimestamp(),
+      timestamp: toggles.effectiveTimestamp(clock: clock),
     );
     await _runAnalyze(request);
   }
@@ -684,12 +706,13 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
     }
 
     final toggles = ref.read(demoContextTogglesProvider);
+    final clock = ref.read(appClockProvider);
     final txId = 'TXN_CLIENT_${(_clientSeq++).toString().padLeft(3, '0')}';
     final request = parsed.toAnalyzeRequest(
       txId: txId,
       callerSource: callerSource,
       context: toggles.toAnalyzeContext(),
-      timestamp: toggles.effectiveTimestamp(),
+      timestamp: toggles.effectiveTimestamp(clock: clock),
     );
     await _runAnalyze(request);
   }
@@ -697,8 +720,13 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
   Future<void> _onScenarioTap(DemoScenarioPreset preset) async {
     if (_isAnalyzing) return;
     final toggles = ref.read(demoContextTogglesProvider);
+    final clock = ref.read(appClockProvider);
     final txId = 'TXN_DEMO_${(_clientSeq++).toString().padLeft(3, '0')}';
-    final request = preset.toRequest(txId: txId, toggles: toggles);
+    final request = preset.toRequest(
+      txId: txId,
+      toggles: toggles,
+      clock: clock,
+    );
     await _runAnalyze(request);
   }
 
@@ -709,9 +737,10 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
       _apiError = null;
     });
 
+    RiskVerdict? verdict;
     try {
       final repo = ref.read(fraudRepositoryProvider);
-      final verdict = await repo.analyzeTransaction(request);
+      verdict = await repo.analyzeTransaction(request);
       if (!mounted) return;
       unawaited(
         ref.read(scanHistoryProvider.notifier).recordEntry(
@@ -725,14 +754,6 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
               riskScore: verdict.riskScore,
               isSmsAlert: false,
             ),
-      );
-      setState(() {
-        _isAnalyzing = false;
-        _showGalleryChecklist = false;
-      });
-      await context.push(
-        AppRoutes.verdict,
-        extra: VerdictRouteArgs(request: request, verdict: verdict),
       );
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -751,6 +772,9 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
         );
       });
     } finally {
+      if (kDebugMode) {
+        debugPrint('[HOME_STATE] reset busy=false');
+      }
       if (mounted) {
         setState(() {
           _isAnalyzing = false;
@@ -758,6 +782,12 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
         });
       }
     }
+
+    if (!mounted || verdict == null) return;
+    await context.push(
+      AppRoutes.verdict,
+      extra: VerdictRouteArgs(request: request, verdict: verdict),
+    );
   }
 
   Future<void> _openHelpAndDemoSheet() async {
@@ -1082,12 +1112,16 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
+      resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
           SafeArea(
             bottom: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, safeBottom + 86),
+            child: SingleChildScrollView(
+              key: const Key('home_scroll_view'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(20, 12, 20, safeBottom + 96),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1198,139 +1232,127 @@ class _ScanCheckScreenState extends ConsumerState<ScanCheckScreen> {
                     const SizedBox(height: 12),
                   ],
                   // 2x2 Utility Grid
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _HomeActionTile(
-                                  tileKey: const Key('home_tile_scan_qr'),
-                                  icon: Icons.qr_code_scanner_rounded,
-                                  title: 'Scan QR',
-                                  subtitle: 'Camera viewfinder',
-                                  hapticsEnabled: hapticsEnabled,
-                                  onTap: () => context.push(AppRoutes.scanner),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _HomeActionTile(
-                                  tileKey: const Key('home_tile_check_image'),
-                                  icon: Icons.photo_library_outlined,
-                                  title: 'Check Image',
-                                  subtitle: 'Screenshots, QR photos',
-                                  hapticsEnabled: hapticsEnabled,
-                                  onTap: busyAnalyzing
-                                      ? null
-                                      : _onPickFromGallery,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _HomeActionTile(
-                                  tileKey: const Key('home_tile_check_sms'),
-                                  icon: Icons.sms_outlined,
-                                  title: 'Check SMS',
-                                  subtitle: 'Spoof test & 1930 help',
-                                  hapticsEnabled: hapticsEnabled,
-                                  onTap: () => context.push(
-                                    AppRoutes.recovery,
-                                    extra: const RecoveryRouteArgs(
-                                      openSavedCases: false,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _HomeActionTile(
-                                  tileKey: const Key('home_tile_cases'),
-                                  icon: Icons.folder_outlined,
-                                  title: 'Cases & History',
-                                  subtitle: 'Saved alerts, PDF kit',
-                                  hapticsEnabled: hapticsEnabled,
-                                  badgeCount: savedCount,
-                                  badgeKey: const Key('home_cases_badge'),
-                                  onTap: () => context.push(
-                                    AppRoutes.recovery,
-                                    extra: const RecoveryRouteArgs(
-                                      openSavedCases: true,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 18),
-                          _RecentChecksSection(
-                            entries: scanHistory.take(3).toList(growable: false),
-                            onSeeAll: () => context.push(
-                              AppRoutes.recovery,
-                              extra: const RecoveryRouteArgs(
-                                openSavedCases: true,
-                                initialTabIndex: 2,
-                              ),
-                            ),
-                            onTapEntry: (entry) {
-                              if (entry.isSmsAlert || entry.kind == 'SMS') {
-                                context.push(
-                                  AppRoutes.recovery,
-                                  extra: const RecoveryRouteArgs(
-                                    openSavedCases: true,
-                                  ),
-                                );
-                              } else {
-                                unawaited(
-                                  _analyzeRawInput(
-                                    entry.title,
-                                    callerSource: 'RECENT_HISTORY',
-                                  ),
-                                );
-                              }
-                            },
-                            onTapHint: (hint) {
-                              if (hint == 'Debit SMS') {
-                                context.push(
-                                  AppRoutes.recovery,
-                                  extra: const RecoveryRouteArgs(
-                                    openSavedCases: false,
-                                  ),
-                                );
-                                return;
-                              }
-                              if (hint == 'upi:// link' &&
-                                  _pasteController.text.isEmpty) {
-                                _pasteController.text = 'upi://pay?pa=';
-                                _pasteController.selection =
-                                    TextSelection.collapsed(
-                                  offset: _pasteController.text.length,
-                                );
-                              }
-                              _pasteFocusNode.requestFocus();
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          _Emergency1930Strip(
-                            onTap: () => context.push(
-                              AppRoutes.recovery,
-                              extra: const RecoveryRouteArgs(
-                                openSavedCases: false,
-                              ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HomeActionTile(
+                          tileKey: const Key('home_tile_scan_qr'),
+                          icon: Icons.qr_code_scanner_rounded,
+                          title: 'Scan QR',
+                          subtitle: 'Camera viewfinder',
+                          hapticsEnabled: hapticsEnabled,
+                          onTap: () => context.push(AppRoutes.scanner),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _HomeActionTile(
+                          tileKey: const Key('home_tile_check_image'),
+                          icon: Icons.photo_library_outlined,
+                          title: 'Check Image',
+                          subtitle: 'Screenshots, QR photos',
+                          hapticsEnabled: hapticsEnabled,
+                          onTap: busyAnalyzing ? null : _onPickFromGallery,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HomeActionTile(
+                          tileKey: const Key('home_tile_check_sms'),
+                          icon: Icons.sms_outlined,
+                          title: 'Check SMS',
+                          subtitle: 'Spoof test & 1930 help',
+                          hapticsEnabled: hapticsEnabled,
+                          onTap: () => context.push(
+                            AppRoutes.recovery,
+                            extra: const RecoveryRouteArgs(
+                              openSavedCases: false,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                        ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _HomeActionTile(
+                          tileKey: const Key('home_tile_cases'),
+                          icon: Icons.folder_outlined,
+                          title: 'Cases & History',
+                          subtitle: 'Saved alerts, PDF kit',
+                          hapticsEnabled: hapticsEnabled,
+                          badgeCount: savedCount,
+                          badgeKey: const Key('home_cases_badge'),
+                          onTap: () => context.push(
+                            AppRoutes.recovery,
+                            extra: const RecoveryRouteArgs(
+                              openSavedCases: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  _RecentChecksSection(
+                    entries: scanHistory.take(3).toList(growable: false),
+                    onSeeAll: () => context.push(
+                      AppRoutes.recovery,
+                      extra: const RecoveryRouteArgs(
+                        openSavedCases: true,
+                        initialTabIndex: 2,
+                      ),
+                    ),
+                    onTapEntry: (entry) {
+                      if (entry.isSmsAlert || entry.kind == 'SMS') {
+                        context.push(
+                          AppRoutes.recovery,
+                          extra: const RecoveryRouteArgs(
+                            openSavedCases: true,
+                          ),
+                        );
+                      } else {
+                        unawaited(
+                          _analyzeRawInput(
+                            entry.title,
+                            callerSource: 'RECENT_HISTORY',
+                          ),
+                        );
+                      }
+                    },
+                    onTapHint: (hint) {
+                      if (hint == 'Debit SMS') {
+                        context.push(
+                          AppRoutes.recovery,
+                          extra: const RecoveryRouteArgs(
+                            openSavedCases: false,
+                          ),
+                        );
+                        return;
+                      }
+                      if (hint == 'upi:// link' &&
+                          _pasteController.text.isEmpty) {
+                        _pasteController.text = 'upi://pay?pa=';
+                        _pasteController.selection = TextSelection.collapsed(
+                          offset: _pasteController.text.length,
+                        );
+                      }
+                      _pasteFocusNode.requestFocus();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _Emergency1930Strip(
+                    onTap: () => context.push(
+                      AppRoutes.recovery,
+                      extra: const RecoveryRouteArgs(
+                        openSavedCases: false,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // Bottom single-line #FFFFFF pill paste bar
+                  const SizedBox(height: 14),
+                  // Unified scrolling #FFFFFF pill paste bar
                   _BottomPastePillBar(
                     controller: _pasteController,
                     focusNode: _pasteFocusNode,

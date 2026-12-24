@@ -9,6 +9,7 @@ import 'package:scam_scanner/core/notifications/alert_service_provider.dart';
 import 'package:scam_scanner/data/models/risk_verdict.dart';
 import 'helpers/fake_fraud_repository.dart';
 import 'package:scam_scanner/data/repositories/repository_providers.dart';
+import 'package:scam_scanner/features/scan_check/scan_check_controller.dart';
 import 'package:scam_scanner/features/scan_check/scan_check_screen.dart';
 import 'package:scam_scanner/main.dart';
 
@@ -113,6 +114,9 @@ void main() {
           ),
           fraudRepositoryProvider.overrideWithValue(
             mockRepo ?? FakeFraudRepository(),
+          ),
+          appClockProvider.overrideWithValue(
+            () => DateTime(2026, 12, 22, 14, 0),
           ),
         ],
         child: const UpiShieldApp(),
@@ -382,7 +386,11 @@ void main() {
     );
 
     // Pick QR from Gallery routes to Verified Merchant LOW verdict (no noisy alert).
-    await tester.tap(find.byKey(const Key('home_tile_check_image')));
+    await scrollIntoViewAndTap(
+      tester,
+      find.byKey(const Key('home_tile_check_image')),
+      settleAfterTap: false,
+    );
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );

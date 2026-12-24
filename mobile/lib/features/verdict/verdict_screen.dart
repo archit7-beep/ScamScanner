@@ -13,6 +13,7 @@ import '../../core/notifications/alert_service_provider.dart';
 import '../../core/recovery/recovery_providers.dart';
 import '../../core/theme/daylight_stone_theme.dart';
 import '../../core/widgets/action_confirmation_overlay.dart';
+import '../../data/mappers/api_mapper.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/repository_providers.dart';
 import '../../router/app_router.dart';
@@ -742,6 +743,13 @@ class _VerdictScreenState extends ConsumerState<VerdictScreen> {
                                     : 'Live check',
                               ),
                               _MetaRow(
+                                label: 'Check Time',
+                                value:
+                                    '${ApiMapper.formatLocal12HourTime(request.timestamp)} '
+                                    '(${ApiMapper.isLateNightWindow(request.timestamp) ? "Late-night window" : "Normal hours"})',
+                                mono: true,
+                              ),
+                              _MetaRow(
                                 label: 'Latency',
                                 value:
                                     '${verdict.latencyMs.toStringAsFixed(1)} ms',
@@ -1169,7 +1177,8 @@ class _SignalBreakdownGrid extends StatelessWidget {
       if (ctx.isActiveCall) 'On Call',
       if (ctx.simChanged24h) 'SIM Swap',
       if (ctx.isNewDevice) 'New Device',
-      if (request.timestamp.hour >= 0 && request.timestamp.hour < 5) '3:00 AM',
+      if (ApiMapper.isLateNightWindow(request.timestamp))
+        'Late Night (${ApiMapper.formatLocal12HourTime(request.timestamp)})',
       if (ctx.stopSwitchActive) 'Stop Switch',
     ];
     final callerContext = activeSignals.isEmpty

@@ -921,8 +921,33 @@ class ApiMapper {
         ),
       );
     }
+    if (isLateNightWindow(request.timestamp)) {
+      final formatted = formatLocal12HourTime(request.timestamp);
+      signals.add(
+        ScoreFactor(
+          id: 'LOCAL_PRECHECK_LATE_NIGHT',
+          category: ScoreFactorCategory.context,
+          label: 'Late-night transaction window ($formatted)',
+          rawSignal: 'check_time = $formatted (01:00–04:59)',
+          weightOrPoints: 0,
+          direction: ScoreFactorDirection.increase,
+          source: ScoreFactorSource.localHeuristic,
+        ),
+      );
+    }
     return signals;
   }
+
+  /// Standard local 12-hour formatter (e.g., `12:58 AM`, `2:15 PM`).
+  static String formatLocal12HourTime(DateTime dt) {
+    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:$minute $period';
+  }
+
+  /// Local late-night risk window: `01:00–04:59`.
+  static bool isLateNightWindow(DateTime dt) => dt.hour >= 1 && dt.hour <= 4;
 
   static ScoreFactorCategory _inferCategoryFromCode(String code) {
     final upper = code.toUpperCase();
@@ -930,7 +955,9 @@ class ApiMapper {
     if (upper.contains('CALL') ||
         upper.contains('SIM') ||
         upper.contains('DEVICE') ||
-        upper.contains('3AM')) {
+        upper.contains('3AM') ||
+        upper.contains('ODD_HOUR') ||
+        upper.contains('LATE_NIGHT')) {
       return ScoreFactorCategory.context;
     }
     if (upper.contains('VELOCITY') || upper.contains('GALLERY')) {
@@ -962,6 +989,12 @@ class ApiMapper {
     }
     if (upper.contains('DEVICE')) {
       return 'is_new_device = ${request.context.isNewDevice}';
+    }
+    if (upper.contains('3AM') ||
+        upper.contains('ODD_HOUR') ||
+        upper.contains('LATE_NIGHT')) {
+      return 'check_time = ${formatLocal12HourTime(request.timestamp)} '
+          '(is_odd_hour = ${isLateNightWindow(request.timestamp)})';
     }
     if (upper.contains('SIGN')) {
       return 'signature_present = ${request.signaturePresent}';
