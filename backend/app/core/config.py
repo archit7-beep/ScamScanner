@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: Annotated[List[str], NoDecode] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://scam-scanner5.vercel.app",
     ]
 
     # Security (loaded from environment variables; never hardcoded)

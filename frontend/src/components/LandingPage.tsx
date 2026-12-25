@@ -295,6 +295,19 @@ export function LandingPage({ onLaunchApp, statsSummary }: LandingPageProps) {
                 <span>Explore Threat Intelligence</span>
                 <ReverseL className="text-[#52525B]" />
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById('cross-platform-downloads')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="btn-secondary"
+              >
+                <Download size={14} className="text-[#2563EB]" />
+                <span>Download App</span>
+                <ReverseL className="text-[#52525B]" />
+              </button>
             </motion.div>
 
             {/* Inline Quick-Scan Bar */}
@@ -1374,7 +1387,7 @@ export function LandingPage({ onLaunchApp, statsSummary }: LandingPageProps) {
       </section>
 
       {/* 8. CROSS-PLATFORM DOWNLOADS: MOBILE APP & CHROME EXTENSION */}
-      <section className="bg-white py-20 lg:py-24">
+      <section id="cross-platform-downloads" className="bg-white py-20 lg:py-24">
         <div className="mx-auto max-w-[1280px] px-5 sm:px-8">
           <CornerBrackets className="blue-wash overflow-hidden px-6 py-12 sm:px-12 sm:py-16">
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
