@@ -32,6 +32,30 @@ interface AuthPageProps {
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
+function extractApiError(data: unknown, fallback: string): string {
+  if (!data || typeof data !== 'object') return fallback;
+  const detail = (data as { detail?: unknown }).detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const rec = item as { loc?: unknown[]; msg?: string };
+          const field = Array.isArray(rec.loc)
+            ? String(rec.loc[rec.loc.length - 1] || '').replace(/_/g, ' ')
+            : '';
+          const msg = typeof rec.msg === 'string' ? rec.msg : '';
+          return field && msg ? `${field}: ${msg}` : msg;
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join(' · ');
+  }
+  return fallback;
+}
+
 export function AuthPage({
   currentUser,
   onAuthenticated,
@@ -118,7 +142,7 @@ export function AuthPage({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || `Login failed (HTTP ${res.status})`);
+        throw new Error(extractApiError(data, `Login failed (HTTP ${res.status})`));
       }
       setLoginPassword('');
       onAuthenticated(data as AuthUser);
@@ -162,7 +186,7 @@ export function AuthPage({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || `Registration failed (HTTP ${res.status})`);
+        throw new Error(extractApiError(data, `Registration failed (HTTP ${res.status})`));
       }
       setRegPassword('');
       setConfirmPassword('');
@@ -187,7 +211,7 @@ export function AuthPage({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || 'Password reset request failed.');
+        throw new Error(extractApiError(data, 'Password reset request failed.'));
       }
       setInfo(
         data.message ||
@@ -223,7 +247,7 @@ export function AuthPage({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || 'Reset failed.');
+        throw new Error(extractApiError(data, 'Reset failed.'));
       }
       setNewPassword('');
       setConfirmNewPassword('');
