@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app.api import (
     analyze,
+    auth,
     forum,
     gemini,
     health,
@@ -157,6 +158,7 @@ def create_app() -> FastAPI:
     app.include_router(incidents.router, prefix=api_prefix)
     app.include_router(telemetry.router, prefix=api_prefix)
     app.include_router(analyze.router, prefix=api_prefix)
+    app.include_router(auth.router, prefix=api_prefix)
     app.include_router(gemini.router, prefix=api_prefix)
     app.include_router(forum.router, prefix=api_prefix)
     app.include_router(intelligence.router, prefix=api_prefix)

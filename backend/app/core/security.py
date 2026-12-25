@@ -1,11 +1,13 @@
 """API security helpers: API key verification, input sanitization, and masking."""
 
+import hashlib
 import hmac
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
@@ -58,6 +60,25 @@ async def verify_moderator_key(
     return api_key
 
 
+def hash_password(password: str) -> str:
+    """Hash a password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"pbkdf2_sha256${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a password against a stored PBKDF2-HMAC-SHA256 hash in constant time."""
+    try:
+        scheme, salt, digest_hex = stored_hash.split("$", 2)
+        if scheme != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+        return hmac.compare_digest(dk.hex(), digest_hex)
+    except Exception:
+        return False
+
+
 def create_access_token(
     subject: str, expires_minutes: int = 60
 ) -> str:
@@ -75,23 +96,29 @@ def create_access_token(
 
 
 async def get_current_user_id(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Security(bearer_scheme),
 ) -> str:
-    """Validate Bearer JWT token and return authenticated user_id (sub claim)."""
+    """Validate Bearer JWT token or HttpOnly session cookie and return user_id."""
     settings = get_settings()
     if not settings.SECRET_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="JWT authentication is not configured.",
         )
-    if credentials is None or not credentials.credentials:
+    token = (
+        credentials.credentials
+        if credentials is not None and credentials.credentials
+        else request.cookies.get("scamscanner_session")
+    )
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer JWT token.",
+            detail="Missing authentication token.",
         )
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
         )
