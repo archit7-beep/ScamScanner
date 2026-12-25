@@ -42,8 +42,10 @@ function setText(id, text) {
   if (node) node.textContent = text;
 }
 
-function setPill(healthy) {
-  if (typeof window.updateStatus === "function") window.updateStatus(!!healthy);
+function setPill(state) {
+  if (typeof window.updateStatus === "function") {
+    window.updateStatus(state === "checking" ? "checking" : !!state);
+  }
 }
 
 function setMsg(id, text, kind) {
@@ -115,8 +117,10 @@ function payeeVpa(finding) {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+const SERVER_WAKE_MSG = "Server may be waking up. Try again in a while.";
+
 function tierOf(finding) {
-  return (finding && finding.tier) || "OFFLINE_LOCAL_CHECK";
+  return (finding && finding.tier) || "SERVER_UNAVAILABLE";
 }
 
 function tierMeta(finding) {
@@ -124,7 +128,7 @@ function tierMeta(finding) {
     case "HIGH_BLOCK_ESCROW": return { label: "Blocked", cls: "blocked" };
     case "MEDIUM_PAUSE_30S": return { label: "Caution", cls: "caution" };
     case "LOW_SAFE_HANDOFF": return { label: "Clear", cls: "clear" };
-    default: return { label: "Local", cls: "local" };
+    default: return { label: "Offline", cls: "local" };
   }
 }
 
@@ -160,6 +164,9 @@ function renderCounts(counts) {
    ============================================================== */
 
 async function healthCheck() {
+  setPill("checking");
+  setText("healthBackend", "Checking server…");
+  setText("healthLatency", "—");
   const startedAt = Date.now();
   const res = await send({ type: "HEALTH_CHECK" });
   const ok = !!(res && res.ok);
@@ -172,14 +179,25 @@ async function healthCheck() {
 /** Paint the home health bar and the settings connection chip. */
 function paintHealth(ok, latency, res) {
   const bar = $("healthBar");
+  const status = res && typeof res.status === "number" ? res.status : 0;
+  const serverResponded = ok || (status >= 400 && status < 500 && status !== 0);
+  const checkedUrl = (res && res.apiBase) ? String(res.apiBase).replace(/^https?:\/\//i, "") : "";
   if (bar) bar.classList.toggle("is-offline", !ok);
 
-  setText("healthBackend", ok ? "Backend connected" : "Backend unreachable");
-  setText("healthLatency", ok ? latency + " ms round-trip" : "no response");
+  if (ok) {
+    setText("healthBackend", "Online");
+    setText("healthLatency", latency + " ms round-trip");
+  } else if (serverResponded) {
+    setText("healthBackend", status === 401 || status === 403 ? "Online · API key required" : "Online · HTTP " + status);
+    setText("healthLatency", latency + " ms");
+  } else {
+    setText("healthBackend", SERVER_WAKE_MSG);
+    setText("healthLatency", checkedUrl || "no response");
+  }
 
   const data = (res && res.data) || {};
-  const status = String(data.status || (ok ? "healthy" : "unknown"));
-  setText("healthModel", ok ? "ML model · " + status : "local pre-check only");
+  const healthLabel = String(data.status || (ok ? "healthy" : "unavailable"));
+  setText("healthModel", ok ? "ML model · " + healthLabel : (serverResponded ? "check Settings" : "no server response"));
 
   const conn = $("connState");
   if (conn) {
@@ -187,7 +205,9 @@ function paintHealth(ok, latency, res) {
     conn.className = "app-conn-state " + (ok ? "ok" : "bad");
     conn.textContent = "";
     if (dot) conn.appendChild(dot);
-    conn.appendChild(document.createTextNode(ok ? " connected" : " unreachable"));
+    conn.appendChild(document.createTextNode(
+      ok ? " online" : (serverResponded ? " HTTP " + status : " unreachable")
+    ));
   }
 }
 
@@ -296,42 +316,6 @@ async function renderRecent() {
 
 let activeFilter = "all";
 
-function tabDemoFindings() {
-  const now = Date.now();
-  return [
-    {
-      transaction_id: "demo-blocked-1",
-      upi_uri: "upi://pay?pa=claimprize99@ybl&pn=Prize+Claim",
-      tier: "HIGH_BLOCK_ESCROW",
-      risk_level: "CRITICAL",
-      risk_score: 0.912,
-      intent_source: "demo",
-      analyzed_at: new Date(now - 41000).toISOString(),
-      parsed_upi: { fields: { pa: "claimprize99@ybl", pn: "Prize Claim" } }
-    },
-    {
-      transaction_id: "demo-caution-1",
-      upi_uri: "upi://pay?pa=kindshop@okicici&pn=Kind+Shop",
-      tier: "MEDIUM_PAUSE_30S",
-      risk_level: "HIGH",
-      risk_score: 0.548,
-      intent_source: "demo",
-      analyzed_at: new Date(now - 300000).toISOString(),
-      parsed_upi: { fields: { pa: "kindshop@okicici", pn: "Kind Shop" } }
-    },
-    {
-      transaction_id: "demo-clear-1",
-      upi_uri: "upi://pay?pa=chai.corner@okicici&pn=Chai+Corner",
-      tier: "LOW_SAFE_HANDOFF",
-      risk_level: "LOW",
-      risk_score: 0.114,
-      intent_source: "demo",
-      analyzed_at: new Date(now - 172800000).toISOString(),
-      parsed_upi: { fields: { pa: "chai.corner@okicici", pn: "Chai Corner" } }
-    }
-  ];
-}
-
 async function initTabPage() {
   await refreshTabPanel();
   await paintTabMeta();
@@ -377,15 +361,63 @@ async function paintTabMeta() {
 }
 
 async function refreshTabPanel() {
-  const liveFindings = await getTabFindings();
-  const findings = liveFindings.length ? liveFindings : tabDemoFindings();
+  const findings = await getTabFindings();
   window.__lastFindings = findings;
-  window.__tabDemoMode = !liveFindings.length;
-  const demoNote = $("tabDemoNote");
-  if (demoNote) demoNote.style.display = window.__tabDemoMode ? "inline-flex" : "none";
   renderCounts(tierCounts(findings));
   renderItemList(findings);
   window.appLiveUpdated($("tabUpdated"), Date.now());
+}
+
+/** Ultimate fallback: capture the exact visible pixels of the active tab and scan
+ *  with real jsQR across the full frame + center crop. Works on WhatsApp Web, PDFs,
+ *  cross-origin images, and anything else rendered on screen. */
+async function scanVisibleTabPixels(tabId) {
+  if (typeof jsQR !== "function") return null;
+  const cap = await send({ type: "CAPTURE_VISIBLE_TAB" });
+  if (!cap || !cap.ok || !cap.dataUrl) return null;
+
+  const img = await new Promise((resolve) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => resolve(null);
+    i.src = cap.dataUrl;
+  });
+  if (!img) return null;
+
+  const tryRect = (sx, sy, sw, sh, maxDim) => {
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const dw = Math.max(1, Math.round(sw * scale));
+    const dh = Math.max(1, Math.round(sh * scale));
+    const c = document.createElement("canvas");
+    c.width = dw;
+    c.height = dh;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+    const data = ctx.getImageData(0, 0, dw, dh).data;
+    const hit = jsQR(data, dw, dh, { inversionAttempts: "attemptBoth" });
+    return hit && hit.data ? hit.data.trim() : null;
+  };
+
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const decoded =
+    tryRect(0, 0, w, h, 1100) ||
+    tryRect(0, 0, w, h, 640) ||
+    tryRect(Math.round(w * 0.15), Math.round(h * 0.10), Math.round(w * 0.70), Math.round(h * 0.80), 800);
+
+  if (decoded && /^upi:\/\//i.test(decoded)) {
+    let intentSource = "chrome_dom";
+    try {
+      const t = await chrome.tabs.get(tabId);
+      const host = t && t.url ? new URL(t.url).hostname : "";
+      if (host.includes("whatsapp")) intentSource = "whatsapp_web";
+      else if (host.includes("telegram")) intentSource = "telegram_web";
+    } catch (_) { /* keep default */ }
+    const res = await send({ type: "ANALYZE_UPI", tabId, upi_uri: decoded, intent_source: intentSource });
+    return res && res.finding ? res.finding : null;
+  }
+  return null;
 }
 
 async function rescanPage(force) {
@@ -399,19 +431,67 @@ async function rescanPage(force) {
     return;
   }
 
+  const serverOk = await healthCheck();
+  if (!serverOk) {
+    if (status) status.style.display = "none";
+    appSetBusy(btn, false);
+    showToast(SERVER_WAKE_MSG, "warn");
+    return;
+  }
+
   if (force) await send({ type: "INVALIDATE_CACHE", tabId: tabId });
 
-  if (status) status.style.display = "flex";
+  if (status) {
+    const statusText = $("scanStatusText");
+    if (statusText) statusText.textContent = "Scanning this page for QR codes & payment links…";
+    status.style.display = "flex";
+  }
   appSetBusy(btn, true, "Scanning…");
 
   try {
     await chrome.tabs.sendMessage(tabId, { type: "RESCAN_TAB" });
   } catch (e) {
-    // No content script on this page (chrome://, Web Store, …) — nothing to scan.
-    if (status) status.style.display = "none";
-    appSetBusy(btn, false);
-    showToast("This page can't be scanned (browser page).", "warn");
-    return;
+    // Check if the tab URL itself forbids extension scripts before blaming injection.
+    let tabUrl = "";
+    try {
+      const t = await chrome.tabs.get(tabId);
+      tabUrl = (t && t.url) || "";
+    } catch (_) { /* ignore */ }
+
+    const isRestrictedBrowserPage =
+      /^(chrome|chrome-extension|edge|brave|opera|vivaldi|about|view-source|devtools):/i.test(tabUrl) ||
+      /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i.test(tabUrl);
+    if (isRestrictedBrowserPage) {
+      if (status) status.style.display = "none";
+      appSetBusy(btn, false);
+      showToast("Chrome blocks scanning on this browser page (" + (tabUrl.split(":")[0] || "internal") + "://).", "warn");
+      return;
+    }
+
+    // Tab may have been open before extension load/reload — inject scripts safely once & retry.
+    try {
+      const [probe] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => Boolean(window.__scamscannerListenerReady)
+      });
+      if (!probe || !probe.result) {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ["shared/config.js", "shared/interventions.js", "jsQR.js", "content.js"]
+        });
+      }
+      await chrome.tabs.sendMessage(tabId, { type: "RESCAN_TAB" });
+    } catch (injectErr) {
+      console.error("ScamScanner rescan failed:", injectErr);
+      if (status) status.style.display = "none";
+      appSetBusy(btn, false);
+      if (/^file:/i.test(tabUrl)) {
+        showToast("Enable 'Allow access to file URLs' in chrome://extensions → Details.", "warn");
+      } else {
+        showToast("Please refresh this tab once after reloading the extension, then re-scan.", "warn");
+      }
+      return;
+    }
   }
 
   const list = $("detectedItems");
@@ -424,9 +504,18 @@ async function rescanPage(force) {
     setTimeout(async () => {
       await refreshTabPanel();
       if (i === arr.length - 1) {
+        let current = window.__lastFindings || [];
+        // If DOM scan found nothing yet, run the visible-tab screenshot QR scanner
+        if (!current.length) {
+          const hit = await scanVisibleTabPixels(tabId);
+          if (hit) {
+            await refreshTabPanel();
+            current = window.__lastFindings || [];
+          }
+        }
         if (status) status.style.display = "none";
         appSetBusy(btn, false);
-        const n = (window.__lastFindings || []).length;
+        const n = current.length;
         if (force) {
           showToast(n ? "Scan complete — " + n + " finding(s)." : "Scan complete — nothing flagged.", n ? "info" : "success");
         }
@@ -662,7 +751,7 @@ async function copyFindingDetails() {
 
 async function runQuickCheck() {
   const input = $("uriInput");
-  const uri = input ? input.value.trim() : "";
+  let uri = input ? input.value.trim() : "";
   if (!uri) {
     setMsg("checkMsg", "Enter a upi:// URI or a payee VPA.", "error");
     showToast("Nothing to analyze yet.", "warn");
@@ -670,8 +759,17 @@ async function runQuickCheck() {
     return;
   }
 
+  // Wrap a bare VPA (e.g. "google@okaxis") into a valid upi://pay URI so the
+  // backend parses the payee, runs brand/reputation checks, and doesn't penalize
+  // it as MALFORMED_UPI_URI (flat 0.45 BLOCK).
+  if (!/^upi:\/\//i.test(uri) && /^[^\s@?]+@[^\s@?]+$/.test(uri)) {
+    uri = "upi://pay?pa=" + uri.toLowerCase();
+  }
+
   const card = $("forensicBreakdown");
+  const actions = $("actionRow");
   if (card) card.style.display = "none";
+  if (actions) actions.style.display = "none";
   hideBanner();
   setMsg("checkMsg", "Running firewall, fraud model and reputation lookups…", "info");
   appSetBusy($("checkBtn"), true, "Analyzing…");
@@ -687,31 +785,35 @@ async function runQuickCheck() {
   appSetBusy($("checkBtn"), false);
 
   if (res && res.ok === false) {
-    const message = (res.error && res.error.message) || "Backend unreachable.";
+    const isOffline = res.offline !== false;
+    const message = (typeof res.error === "string" ? res.error : (res.error && res.error.message)) || SERVER_WAKE_MSG;
+    if (card) card.style.display = "none";
+    if (actions) actions.style.display = "none";
     setMsg("checkMsg", message, "error");
+    setPill(!isOffline);
+    paintHealth(!isOffline, Date.now() - startedAt, res);
+    showBanner("local", isOffline ? "Server waking up" : "Server error", message);
+    showToast(message, isOffline ? "warn" : "error");
+    return;
+  }
+
+  if (!res || res.offline || !res.finding) {
     setPill(false);
     paintHealth(false, Date.now() - startedAt, res);
-    showBanner("local", "Offline", "Backend unreachable — nothing was sent. Fix the URL in Settings.");
-    showToast("Backend unreachable.", "error");
+    if (card) card.style.display = "none";
+    if (actions) actions.style.display = "none";
+    setMsg("checkMsg", SERVER_WAKE_MSG, "error");
+    showBanner("local", "Server waking up", SERVER_WAKE_MSG);
+    showToast(SERVER_WAKE_MSG, "warn");
     return;
   }
 
-  const finding = res && res.finding;
-  if (!finding) {
-    setMsg("checkMsg", "No analysis returned for that value.", "error");
-    return;
-  }
-
+  const finding = res.finding;
   currentFinding = finding;
   renderFinding(finding);
   const elapsed = Date.now() - startedAt;
 
-  if (res.offline) {
-    setPill(false);
-    paintHealth(false, elapsed, res);
-    setMsg("checkMsg", "Backend unreachable — this is the local pre-check only (no ML or reputation data).", "error");
-    showToast("Local pre-check only — backend offline.", "warn");
-  } else if (res.cached) {
+  if (res.cached) {
     setPill(true);
     setMsg("checkMsg", "Cached result (" + elapsed + " ms).", "info");
   } else {
@@ -771,8 +873,7 @@ function paintBanner(finding) {
     showBanner("pass", "Clear",
       "Score " + score + " (" + decision + "). No known flags — still verify the payee in your app.");
   } else {
-    showBanner("local", "Local check",
-      "Backend was unreachable, so this is a local pre-check only (score " + score + ").");
+    showBanner("local", "Server waking up", SERVER_WAKE_MSG);
   }
 }
 
@@ -1253,7 +1354,7 @@ async function initSettingsPage() {
     ]);
   } catch (e) { /* fall back to defaults */ }
 
-  if ($("settingApiBase")) $("settingApiBase").value = stored.apiBaseUrl || "http://127.0.0.1:8000";
+  if ($("settingApiBase")) $("settingApiBase").value = stored.apiBaseUrl || "https://scamscanner-kyv4.onrender.com";
   if ($("settingPortalBase")) $("settingPortalBase").value = stored.portalBaseUrl || "http://localhost:3000";
   if ($("settingApiKey")) $("settingApiKey").value = stored.apiKey || "";
 
@@ -1288,7 +1389,7 @@ async function initSettingsPage() {
 }
 
 async function resetToDefaults() {
-  if ($("settingApiBase")) $("settingApiBase").value = "http://127.0.0.1:8000";
+  if ($("settingApiBase")) $("settingApiBase").value = "https://scamscanner-kyv4.onrender.com";
   if ($("settingPortalBase")) $("settingPortalBase").value = "http://localhost:3000";
   if ($("settingApiKey")) $("settingApiKey").value = "";
   paintDemoUI({
@@ -1298,7 +1399,7 @@ async function resetToDefaults() {
 
   try {
     await chrome.storage.local.set({
-      apiBaseUrl: "http://127.0.0.1:8000",
+      apiBaseUrl: "https://scamscanner-kyv4.onrender.com",
       portalBaseUrl: "http://localhost:3000",
       apiKey: "",
       demoOverrides: readDemoUI()
@@ -1318,7 +1419,7 @@ async function saveAndTestConnection(event) {
 
   try {
     await chrome.storage.local.set({
-      apiBaseUrl: apiBase || "http://127.0.0.1:8000",
+      apiBaseUrl: apiBase || "https://scamscanner-kyv4.onrender.com",
       portalBaseUrl: portalBase || "http://localhost:3000",
       apiKey: apiKey
     });
@@ -1338,7 +1439,7 @@ async function saveAndTestConnection(event) {
   const meta = $("connMeta");
   if (meta) {
     meta.textContent = "";
-    const bits = ["api " + (apiBase || "http://127.0.0.1:8000"), ok ? elapsed + " ms" : "no response"];
+    const bits = ["api " + (apiBase || "https://scamscanner-kyv4.onrender.com"), ok ? elapsed + " ms" : "no response"];
     bits.forEach((b) => {
       const span = document.createElement("span");
       span.textContent = b;
@@ -1351,9 +1452,13 @@ async function saveAndTestConnection(event) {
     setMsg("settingsMsg", "Connected — settings saved.", "success");
     showToast("Connected to the backend (" + elapsed + " ms).", "success");
   } else {
-    const reason = (res && res.error && res.error.message) || "no response";
-    setMsg("settingsMsg", "Saved, but the backend is unreachable (" + reason + ").", "error");
-    showToast("Backend unreachable — settings saved locally.", "error");
+    const status = res && typeof res.status === "number" ? res.status : 0;
+    const detail = (res && res.error && res.error.message) || "";
+    const msg = status >= 400 && status < 500
+      ? "Saved. Server is online, but returned HTTP " + status + (detail ? " (" + detail + ")." : ".")
+      : "Saved. " + SERVER_WAKE_MSG + (detail ? " (" + detail + ")" : "");
+    setMsg("settingsMsg", msg, "error");
+    showToast(status >= 400 && status < 500 ? "Server online (HTTP " + status + ")." : SERVER_WAKE_MSG, "warn");
   }
 }
 
@@ -1374,8 +1479,29 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// Live updates when background.js finishes a scan on the active tab.
+// Live updates when background.js finishes a scan or reports server waking up.
+let _wakeToastAt = 0;
 if (chrome && chrome.runtime && chrome.runtime.onMessage && typeof chrome.runtime.onMessage.addListener === "function") chrome.runtime.onMessage.addListener((message) => {
+  if (message && message.type === "SERVER_UNAVAILABLE") {
+    setPill(false);
+    paintHealth(false, 0, message);
+    if (PAGE === "tab") {
+      const status = $("scanStatus");
+      if (status) status.style.display = "none";
+      const btn = $("rescanBtn");
+      if (btn) appSetBusy(btn, false);
+      const list = $("detectedItems");
+      if (list && !(window.__lastFindings || []).length) {
+        list.textContent = "";
+        list.appendChild(emptyStateNode(SERVER_WAKE_MSG));
+      }
+    }
+    if (Date.now() - _wakeToastAt > 4000) {
+      _wakeToastAt = Date.now();
+      showToast(SERVER_WAKE_MSG, "warn");
+    }
+    return;
+  }
   if (!message || message.type !== "ANALYZE_RESULT") return;
   const finding = message.finding;
   if (!finding || !finding.tier) return;

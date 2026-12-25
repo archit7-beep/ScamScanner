@@ -44,14 +44,75 @@ _IMPERSONATION_LURE_TOKENS = {
 
 @lru_cache
 def load_brand_dataset() -> List[Dict[str, Any]]:
-    """Load temporary curated brand dataset (replaceable with bulk Supabase source later)."""
+    """Load curated brand dataset merged with top_10k_brands.json & official_merchant_vpas.json."""
     settings = get_settings()
+    root = Path(__file__).resolve().parents[3]
     path = Path(settings.BRAND_DATASET_PATH)
     if not path.is_absolute():
-        path = Path(__file__).resolve().parents[3] / settings.BRAND_DATASET_PATH
+        path = root / settings.BRAND_DATASET_PATH
     with path.open("r", encoding="utf-8") as fh:
         payload = json.load(fh)
-    return payload.get("brands", [])
+    brands: List[Dict[str, Any]] = list(payload.get("brands", []))
+
+    seen_aliases = {
+        str(a).strip().lower()
+        for b in brands
+        for a in b.get("recognized_aliases", [])
+        if a
+    }
+
+    # Merge the 426+ brand seed list from top_10k_brands.json (and its scam lure keywords)
+    top_brands_path = next(
+        (p for p in (root / "ml" / "datasets" / "reference" / "top_10k_brands.json", root / "app" / "data" / "top_10k_brands.json") if p.exists()),
+        None,
+    )
+    if top_brands_path is not None:
+        with top_brands_path.open("r", encoding="utf-8") as fh:
+            top_payload = json.load(fh)
+        for category, items in top_payload.get("categories", {}).items():
+            for raw in items:
+                alias = str(raw).strip().lower()
+                if len(alias) < 3 or alias in seen_aliases:
+                    continue
+                seen_aliases.add(alias)
+                brands.append({
+                    "brand_id": f"{category.upper()}_{alias.upper()}",
+                    "official_brand_name": alias.upper() if len(alias) <= 5 else alias.title(),
+                    "recognized_aliases": [alias],
+                    "category": str(category),
+                    "source": "top_10k_brands.json",
+                    "last_updated": "2026-12-22",
+                })
+        for kw in top_payload.get("scam_keywords", []):
+            norm_kw = str(kw).strip().lower()
+            if norm_kw:
+                _IMPERSONATION_LURE_TOKENS.add(norm_kw)
+
+    # Merge verified public official & representative big-brand merchant names
+    merchants_path = next(
+        (p for p in (root / "ml" / "datasets" / "reference" / "official_merchant_vpas.json", root / "app" / "data" / "official_merchant_vpas.json") if p.exists()),
+        None,
+    )
+    if merchants_path is not None:
+        with merchants_path.open("r", encoding="utf-8") as fh:
+            m_payload = json.load(fh)
+        for group in ("verified_public_official_vpas", "representative_brand_merchants"):
+            for item in m_payload.get(group, []):
+                alias = str(item.get("brand", "")).strip().lower()
+                if len(alias) < 3 or alias in seen_aliases:
+                    continue
+                seen_aliases.add(alias)
+                brands.append({
+                    "brand_id": f"MERCHANT_{alias.upper()}",
+                    "official_brand_name": str(item.get("payee_name") or alias.title()),
+                    "recognized_aliases": [alias],
+                    "category": str(item.get("category", "merchant")),
+                    "source": "official_merchant_vpas.json",
+                    "last_updated": "2026-12-22",
+                })
+
+    logger.info("Loaded %d brands (%d aliases) into brand detector.", len(brands), len(seen_aliases))
+    return brands
 
 
 def _normalize_for_brand_comparison(local_part: str) -> str:

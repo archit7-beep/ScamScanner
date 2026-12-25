@@ -47,7 +47,7 @@ globalThis.ScamScannerConfig.STORAGE_KEYS = {
 
 // Default settings
 globalThis.ScamScannerConfig.DEFAULTS = {
-  apiBaseUrl: "http://127.0.0.1:8000",
+  apiBaseUrl: "https://scamscanner-kyv4.onrender.com",
   portalBaseUrl: "http://localhost:3000",
   apiKey: "",
   autoScanEnabled: true,

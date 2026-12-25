@@ -1,315 +1,283 @@
-/* overlay.css — Scoped styles injected into Shadow DOM for badges, blur overlay,
-   30s & 4h modals. Matching editorial off-white & butter-yellow aesthetic.
-   Zero innerHTML with webpage strings — all built via document.createElement + textContent. */
+/* overlay.css — Monochrome Editorial & Optical Viewfinder overlays for live webpages.
+   Crisp #FFFFFF + #0A0A0B + viewfinder corner brackets; restrained semantic status accents.
+   Zero innerHTML with webpage strings. */
 
-/* ============================================================
-   Design tokens (matching popup.css)
-   ============================================================ */
 :root {
-  --bg-canvas: #f7f7f4;
-  --bg-card: #eeeeea;
-  --bg-frame: #e9eae5;
-  --ink: #141413;
-  --ink-muted: #6e6e68;
-  --hairline: #d9d9d2;
-  --accent-yellow: #fdf16a;
-  --accent-pink: #ffc6c4;
-  --accent-red-ink: #8f1d18;
-  --accent-mint: #d8f2de;
-  --accent-mint-ink: #165229;
-  --radius-card: 18px;
-  --radius-pill: 9999px;
+  --ov-bg: #ffffff;
+  --ov-card: #f6f7f9;
+  --ov-ink: #0a0a0b;
+  --ov-muted: #5f646d;
+  --ov-line: #d4d7de;
+  --ov-danger: #b91c1c;
+  --ov-danger-bg: #fef2f2;
+  --ov-danger-line: #f2b8b8;
+  --ov-warn: #92400e;
+  --ov-warn-bg: #fffbeb;
+  --ov-warn-line: #f0d07a;
+  --ov-ok: #166534;
+  --ov-ok-bg: #f0fdf4;
+  --ov-ok-line: #a7e3bc;
+  --ov-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ov-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
 }
 
 /* ============================================================
-   QR / Link badges (injected into page DOM)
+   QR / Link Badges (sharp monospace viewfinder chips)
    ============================================================ */
-
 .qr-badge,
 .link-badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 6px;
+  left: 6px;
   z-index: 2147483646;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  border: 1.5px solid var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  background: var(--bg-card);
-  color: var(--ink);
-}
-
-.qr-badge.blocked,
-.link-badge.blocked { background: var(--accent-pink); color: var(--ink-red); }
-.qr-badge.caution,
-.link-badge.caution { background: var(--accent-yellow); color: var(--ink); }
-.qr-badge.verified,
-.link-badge.verified { background: var(--accent-mint); color: var(--accent-mint-ink); }
-.qr-badge.offline,
-.link-badge.offline { background: var(--bg-card); color: var(--ink); }
-
-/* ============================================================
-   Blurred QR overlay on live webpage
-   ============================================================ */
-
-.qr-blur-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(252, 241, 106, 0.5);  /* butter-yellow tint */
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  z-index: 2147483647;
-  cursor: default;
+  padding: 3px 7px;
   border-radius: 0;
+  font-family: var(--ov-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border: 1px solid var(--ov-ink);
+  background: var(--ov-bg);
+  color: var(--ov-ink);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-/* Centered sticker pill inside blur */
-.qr-sticker {
-  position: fixed;
+.scamscanner-ui.is-compact .link-badge {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: var(--accent-pink);
-  color: var(--ink-red);
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  border: 1.5px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
-  z-index: 2147483647;
-}
-
-/* "Reveal preview" link */
-.qr-reveal-link {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--bg-card);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--ink);
-  z-index: 2147483646;
-}
-
-/* ============================================================
-   30s Forced Cooling Pause Modal (on live webpage)
-   ============================================================ */
-
-.pause-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(247, 247, 244, 0.95);  /* bg-canvas with high opacity */
-  z-index: 2147483646;
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pause-modal-card {
-  background: var(--bg-card);
-  border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
-  border-radius: var(--radius-card);
-  padding: 24px;
-  width: 92%;
-  max-width: 360px;
-  text-align: center;
-  color: var(--ink);
-}
-
-.pause-modal-card h3 {
-  margin: 0 0 12px 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.pause-modal-card p {
-  margin: 0 0 20px 0;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-
-.pause-countdown {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--accent-yellow);
-  margin: 0 0 20px 0;
-}
-
-.pause-modal-card .btn {
-  padding: 8px 16px;
-  border: none;
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  margin: 0 4px;
-}
-
-.btn-primary { background: var(--accent-yellow); color: var(--ink); border: 1.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
-.btn-secondary { background: var(--bg-card); color: var(--ink); border: 1px solid var(--hairline); }
-.btn-danger { background: var(--accent-pink); color: var(--ink-red); border: 1.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
-
-/* ============================================================
-   4-Hour Escrow Hold Simulation Modal (on live webpage)
-   ============================================================ */
-
-.escrow-modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(247, 247, 244, 0.95);
-  z-index: 2147483646;
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.escrow-modal-card {
-  background: var(--bg-card);
-  border: 2px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
-  border-radius: var(--radius-card);
-  padding: 28px 32px;
-  width: 94%;
-  max-width: 420px;
-  color: var(--ink);
-}
-
-.escrow-modal-card h3 {
-  margin: 0 0 16px 0;
-  font-size: 14px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ink);
-}
-
-.escrow-modal-card .sticker {
-  background: var(--accent-pink);
-  color: var(--ink-red);
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  border: 1.5px solid var(--ink);
-  box-shadow: 1px 1px 0 var(--ink);
-  display: inline-block;
-  margin-bottom: 20px;
-}
-
-.escrow-modal-card .raw-pa {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  background: var(--bg-frame);
-  padding: 8px 12px;
-  margin: 12px 0;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--hairline);
-}
-
-.escrow-modal-card .suspicious-chars .chip {
-  background: var(--accent-pink);
-  color: var(--ink-red);
   padding: 2px 6px;
-  border-radius: 9999px;
-  font-size: 11px;
-  margin: 2px;
-  display: inline-block;
+  font-size: 9px;
 }
 
-.escrow-modal-card .action-btn {
-  width: 100%;
-  padding: 10px;
-  border: none;
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  margin: 6px 0;
+.qr-badge.blocked,
+.link-badge.blocked {
+  background: var(--ov-ink);
+  color: #ffffff;
+  border-color: var(--ov-ink);
+  box-shadow: inset 3px 0 0 #dc2626;
+  padding-left: 10px;
 }
 
-.escrow-modal-card .btn-primary {
-  background: var(--accent-yellow);
-  color: var(--ink);
-  border: 1.5px solid var(--ink);
-  box-shadow: 2px 2px 0 var(--ink);
+.qr-badge.caution,
+.link-badge.caution {
+  background: var(--ov-warn-bg);
+  color: var(--ov-warn);
+  border-color: var(--ov-warn-line);
 }
 
-.escrow-modal-card .btn-secondary {
-  background: var(--bg-card);
-  color: var(--ink);
-  border: 1px solid var(--hairline);
+.qr-badge.verified,
+.link-badge.verified {
+  background: var(--ov-ok-bg);
+  color: var(--ov-ok);
+  border-color: var(--ov-ok-line);
+}
+
+.qr-badge.offline,
+.link-badge.offline {
+  background: var(--ov-card);
+  color: var(--ov-muted);
+  border-style: dashed;
+  border-color: var(--ov-line);
 }
 
 /* ============================================================
-   SHAW waterfall bars (on popup & live modals)
+   Blurred QR overlay on live webpage (frost + corner ticks)
    ============================================================ */
-
-.shap-waterfall {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.qr-blur-overlay {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(244, 247, 255, 0.80);
+  backdrop-filter: blur(11px);
+  -webkit-backdrop-filter: blur(11px);
+  border: 1px solid var(--ov-ink);
+  z-index: 2147483645;
+  cursor: default;
+  background-image:
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    radial-gradient(rgba(116, 146, 214, 0.24) 1px, transparent 1px);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-size:
+    10px 2px, 2px 10px, 10px 2px, 2px 10px,
+    10px 2px, 2px 10px, 10px 2px, 2px 10px,
+    10px 10px;
+  background-position:
+    left top, left top, right top, right top,
+    left bottom, left bottom, right bottom, right bottom,
+    0 0;
 }
 
-.shap-waterfall .feature {
+/* ============================================================
+   Intervention Modals (30s Pause & 4h Escrow — crisp light editorial)
+   ============================================================ */
+.escrow-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 10, 11, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 2147483647;
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  justify-content: center;
+  padding: 20px;
+  font-family: var(--ov-sans);
 }
 
-.shap-waterfall .label {
-  color: var(--ink-muted);
-  flex: 1;
+.escrow-modal .modal-content {
+  position: relative;
+  background-color: #ffffff;
+  border: 1px solid var(--ov-line);
+  border-radius: 0;
+  padding: 28px 26px 24px;
+  width: 100%;
+  max-width: 440px;
+  color: var(--ov-ink);
+  text-align: left;
+  box-shadow: 0 24px 64px rgba(10, 10, 11, 0.18);
+  background-image:
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(var(--ov-ink), var(--ov-ink)), linear-gradient(var(--ov-ink), var(--ov-ink)),
+    linear-gradient(180deg, #ffffff 0%, #ffffff 74%, #f2f6ff 100%);
+  background-repeat: no-repeat;
+  background-size:
+    12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px,
+    12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px,
+    100% 100%;
+  background-position:
+    left top, left top, right top, right top,
+    left bottom, left bottom, right bottom, right bottom,
+    0 0;
 }
 
-.shap-waterfall .value {
-  color: var(--ink);
-  flex: 0 0 40px;
-  text-align: right;
-}
-
-.shap-waterfall .bar-pill {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  margin-right: 2px;
-}
-
-.shap-waterfall .bar-up { background: var(--accent-yellow); color: var(--ink); }
-.shap-waterfall .bar-down { background: var(--accent-mint); color: var(--accent-mint-ink); }
-
-.shap-waterfall .track {
-  background: var(--bg-card);
-  border-radius: 9999px;
-  padding: 1px;
+.escrow-modal .modal-badge {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
-  flex: 1;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px dashed var(--ov-danger-line);
+  background: var(--ov-danger-bg);
+  color: var(--ov-danger);
+  font-family: var(--ov-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
 }
 
-/* ============================================================
-   Responsive
-   ============================================================ */
+.escrow-modal[data-tier="MEDIUM_PAUSE_30S"] .modal-badge {
+  border-color: var(--ov-warn-line);
+  background: var(--ov-warn-bg);
+  color: var(--ov-warn);
+}
+
+.escrow-modal .modal-content h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--ov-ink);
+}
+
+.escrow-modal .section {
+  margin-top: 12px;
+}
+
+.escrow-modal .section-title {
+  margin: 0 0 5px;
+  font-family: var(--ov-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ov-muted);
+}
+
+.escrow-modal .raw-pa {
+  margin: 0;
+  padding: 9px 11px;
+  background: var(--ov-card);
+  border: 1px solid var(--ov-line);
+  font-family: var(--ov-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ov-ink);
+  word-break: break-all;
+}
+
+.escrow-modal .stripped-notice {
+  padding: 8px 10px;
+  border: 1px dashed var(--ov-danger-line);
+  background: var(--ov-danger-bg);
+  color: var(--ov-danger);
+  font-family: var(--ov-mono);
+  font-size: 11px;
+}
+
+.escrow-modal .countdown {
+  margin: 14px auto;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--ov-ink);
+  font-family: var(--ov-mono);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ov-ink);
+  background: #ffffff;
+}
+
+.escrow-modal .modal-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.escrow-modal .btn-primary,
+.escrow-modal .btn-secondary {
+  flex: 1 1 auto;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 0;
+  font-family: var(--ov-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.escrow-modal .btn-primary {
+  background: var(--ov-ink);
+  color: #ffffff;
+  border: 1px solid var(--ov-ink);
+}
+
+.escrow-modal .btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.escrow-modal .btn-secondary {
+  background: #ffffff;
+  color: var(--ov-ink);
+  border: 1px solid var(--ov-line);
+}
+
+.escrow-modal .btn-secondary:hover {
+  border-color: var(--ov-ink);
+}
 
 @media (max-width: 396px) {
-  .qr-badge, .link-badge { font-size: 9px; padding: 2px 5px; }
-  .qr-sticker { font-size: 10px; padding: 2px 6px; }
+  .qr-badge, .link-badge { font-size: 8.5px; padding: 2px 5px; }
 }

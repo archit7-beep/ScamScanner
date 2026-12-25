@@ -3,48 +3,353 @@
 // All settings, defaults, and helpers are single-source via globalThis.ScamScannerConfig
 // and globalThis.ScamScannerInterventions.
 
-importScripts("shared/config.js", "shared/interventions.js");
+importScripts("shared/config.js", "shared/interventions.js", "jsQR.js");
 
 // -- global defaults (initialised once, read from chrome.storage.local on each use) --
-const DEFAULT_API_BASE = "http://127.0.0.1:8000";
+const DEFAULT_API_BASE = "https://scamscanner-kyv4.onrender.com";
 const DEFAULT_PORTAL_BASE = "http://localhost:3000";
+const CONTENT_SCRIPTS = ["shared/config.js", "shared/interventions.js", "jsQR.js", "content.js"];
+const AUTO_PIXEL_MIN_INTERVAL_MS = 1000;
+const PASSIVE_URI_DEDUP_MS = 60000;
+const PASSIVE_SERVER_COOLDOWN_MS = 15000;
+const KEEP_ALIVE_ALARM = "scamscanner-active-scan";
 
-// -- onInstalled: settings + reporterId, contextMenus inside --
+const _lastPixelScanByTab = new Map();
+const _pixelScanInFlight = new Set();
+const _tabSeenUris = new Map(); // tabId -> Map(uri -> timestamp)
+let _lastServerDownAt = 0;
+
+function isScannableUrl(url) {
+  if (!url) return false;
+  const s = String(url);
+  return (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("file://")) &&
+    !s.startsWith("https://chrome.google.com/webstore") &&
+    !s.startsWith("https://chromewebstore.google.com");
+}
+
+function intentSourceForUrl(url) {
+  try {
+    const host = new URL(url).hostname;
+    const mapper = (globalThis.ScamScannerConfig && globalThis.ScamScannerConfig.INTENT_SOURCE_MAPPER) || {};
+    return mapper[host] || "chrome_dom";
+  } catch (_) {
+    return "chrome_dom";
+  }
+}
+
+function markTabUriSeen(tabId, uri) {
+  if (!tabId || !uri) return;
+  let m = _tabSeenUris.get(tabId);
+  if (!m) {
+    m = new Map();
+    _tabSeenUris.set(tabId, m);
+  }
+  m.set(uri, Date.now());
+  if (m.size > 200) m.delete(m.keys().next().value);
+}
+
+function wasTabUriSeenRecently(tabId, uri, ttlMs = PASSIVE_URI_DEDUP_MS) {
+  const m = _tabSeenUris.get(tabId);
+  if (!m) return false;
+  const ts = m.get(uri);
+  if (!ts) return false;
+  if (Date.now() - ts > ttlMs) {
+    m.delete(uri);
+    return false;
+  }
+  return true;
+}
+
+function ensureContextMenus() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    if (chrome.runtime.lastError) return;
+    chrome.contextMenus.create({
+      id: "scan-link",
+      title: "Scan with ScamScanner UPI Firewall",
+      contexts: ["link", "image", "selection"]
+    });
+    chrome.contextMenus.create({
+      id: "scan-qr",
+      title: "Scan QR Code with ScamScanner",
+      contexts: ["image"]
+    });
+  });
+}
+
+function ensureKeepAliveAlarm() {
+  if (chrome.alarms && typeof chrome.alarms.create === "function") {
+    chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1 });
+  }
+}
+
+async function ensureTabInjected(tabId, url) {
+  if (!tabId || !isScannableUrl(url)) return false;
+  try {
+    const probe = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => Boolean(window.__scamscannerListenerReady)
+    });
+    if (probe && probe[0] && probe[0].result === true) return true;
+  } catch (_) {
+    return false; // restricted tab or frame
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: CONTENT_SCRIPTS
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function triggerTabScan(tabId, url, withPixelScan = false) {
+  if (!tabId) return;
+  let targetUrl = url;
+  if (!targetUrl) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (!tab || !tab.url) return;
+      targetUrl = tab.url;
+    } catch (_) {
+      return;
+    }
+  }
+  if (!isScannableUrl(targetUrl)) return;
+  const ready = await ensureTabInjected(tabId, targetUrl);
+  if (ready) {
+    chrome.tabs.sendMessage(tabId, { type: "ACTIVE_SCAN_TICK" }).catch(() => { });
+  }
+  if (withPixelScan) {
+    autoScanVisibleTab(tabId).catch(() => { });
+  }
+}
+
+function scanAllOpenTabs() {
+  chrome.tabs.query({})
+    .then((tabs) => {
+      if (!Array.isArray(tabs)) return;
+      for (const tab of tabs) {
+        if (tab && tab.id && isScannableUrl(tab.url)) {
+          triggerTabScan(tab.id, tab.url, Boolean(tab.active)).catch(() => { });
+        }
+      }
+    })
+    .catch(() => { });
+}
+
+// Decode ALL visible upi:// QR codes on screen (never stop at the first QR if multiple QRs exist!).
+async function decodeAllUpisFromBitmap(bitmap) {
+  if (typeof OffscreenCanvas !== "function" || typeof jsQR !== "function") return [];
+  const bw = bitmap.width;
+  const bh = bitmap.height;
+  if (!bw || !bh) return [];
+
+  const foundByUri = new Map();
+
+  const tryRegion = (sx, sy, sw, sh, maxDim) => {
+    if (sw < 40 || sh < 40) return;
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const cw = Math.max(1, Math.round(sw * scale));
+    const ch = Math.max(1, Math.round(sh * scale));
+    const canvas = new OffscreenCanvas(cw, ch);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.fillStyle = "#ffffff"; // ensure transparent QRs get a crisp white backing
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, cw, ch);
+    const imgData = ctx.getImageData(0, 0, cw, ch);
+    const res = jsQR(imgData.data, cw, ch, { inversionAttempts: "attemptBoth" });
+    if (!res || !res.data || !/^upi:\/\//i.test(res.data.trim())) return;
+    const uri = res.data.trim();
+
+    let bounds = null;
+    if (res.location) {
+      const pts = [
+        res.location.topLeftCorner,
+        res.location.topRightCorner,
+        res.location.bottomRightCorner,
+        res.location.bottomLeftCorner
+      ].filter(Boolean);
+      if (pts.length === 4) {
+        const minX = Math.min(...pts.map((p) => p.x));
+        const maxX = Math.max(...pts.map((p) => p.x));
+        const minY = Math.min(...pts.map((p) => p.y));
+        const maxY = Math.max(...pts.map((p) => p.y));
+        const rawLeft = (sx + minX / scale) / bw;
+        const rawTop = (sy + minY / scale) / bh;
+        const rawRight = (sx + maxX / scale) / bw;
+        const rawBottom = (sy + maxY / scale) / bh;
+        const pad = 0.015;
+        const left = Math.max(0, rawLeft - pad);
+        const top = Math.max(0, rawTop - pad);
+        const right = Math.min(1, rawRight + pad);
+        const bottom = Math.min(1, rawBottom + pad);
+        bounds = { left, top, width: Math.max(0.04, right - left), height: Math.max(0.04, bottom - top) };
+      }
+    }
+    if (!foundByUri.has(uri) || (!foundByUri.get(uri).bounds && bounds)) {
+      foundByUri.set(uri, { uri, bounds });
+    }
+  };
+
+  // 1) Full viewport (sharper 1200px scale for high-DPI displays)
+  tryRegion(0, 0, bw, bh, 1200);
+
+  // 2) Center crop (WhatsApp lightbox / payment modal)
+  tryRegion(bw * 0.2, bh * 0.1, bw * 0.6, bh * 0.8, 1000);
+
+  // 3) 2x2 overlapping quadrants (catches multiple QRs on one screen!)
+  const qw = bw * 0.56;
+  const qh = bh * 0.56;
+  for (const [rx, ry] of [[0, 0], [bw - qw, 0], [0, bh - qh], [bw - qw, bh - qh]]) {
+    tryRegion(rx, ry, qw, qh, 900);
+  }
+
+  // 4) Left / center / right vertical thirds if still nothing found (small QRs inside wide cards)
+  if (foundByUri.size === 0) {
+    const tw = bw * 0.42;
+    for (const rx of [0, bw * 0.29, bw - tw]) {
+      tryRegion(rx, 0, tw, bh, 900);
+    }
+  }
+
+  return Array.from(foundByUri.values());
+}
+
+async function autoScanVisibleTab(tabId, force = false) {
+  if (!tabId || _pixelScanInFlight.has(tabId)) return false;
+  const lastAt = _lastPixelScanByTab.get(tabId) || 0;
+  if (!force && Date.now() - lastAt < AUTO_PIXEL_MIN_INTERVAL_MS) return false;
+  if (typeof OffscreenCanvas !== "function" || typeof createImageBitmap !== "function" || typeof jsQR !== "function") {
+    return false;
+  }
+
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch (_) {
+    return false;
+  }
+  if (!tab || !tab.active || !isScannableUrl(tab.url)) return false;
+
+  _pixelScanInFlight.add(tabId);
+  _lastPixelScanByTab.set(tabId, Date.now());
+
+  let bitmap = null;
+  let foundAny = false;
+  try {
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    if (!dataUrl) return false;
+    const blob = await (await fetch(dataUrl)).blob();
+    bitmap = await createImageBitmap(blob);
+    const decodedList = await decodeAllUpisFromBitmap(bitmap);
+    for (const decoded of decodedList) {
+      if (!decoded || !decoded.uri) continue;
+      foundAny = true;
+      // If we already have a finding for this URI on this tab, re-send fresh qrBounds
+      // (zero network call!) so the [BLOCKED]/[CAUTION] overlay snaps right onto the visible QR.
+      const existing = Object.values(tabScanLedger[tabId] || {}).find((f) => f && f.upi_uri === decoded.uri);
+      if (existing) {
+        if (decoded.bounds) {
+          chrome.tabs.sendMessage(tabId, {
+            type: "ANALYZE_RESULT",
+            finding: existing,
+            qrBounds: decoded.bounds
+          }).catch(() => { });
+        }
+        continue;
+      }
+      if (!wasTabUriSeenRecently(tabId, decoded.uri)) {
+        const res = await analyzeUpiUri({
+          upi_uri: decoded.uri,
+          intent_source: intentSourceForUrl(tab.url),
+          tabId,
+          passive: true,
+          qrBounds: decoded.bounds
+        });
+        if (res && res.finding) {
+          markTabUriSeen(tabId, decoded.uri);
+        }
+      }
+    }
+  } catch (_) {
+    // Window unfocused, minimized, or tab restricted — skip quietly.
+  } finally {
+    if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    _pixelScanInFlight.delete(tabId);
+  }
+  return foundAny;
+}
+
+// -- onInstalled / onStartup: initialise defaults, context menus, alarm & inject open tabs --
 chrome.runtime.onInstalled.addListener((details) => {
-  // Only handle "install" and "update" reasons (check details.reason === "install")
-  if (details && details.reason === "install") {
-    // Preserve/reporterId only if missing
+  if (details && (details.reason === "install" || details.reason === "update")) {
     chrome.storage.local.get(["reporterId"], (res) => {
       if (!res.reporterId) {
         const rid = "ext_" + crypto.randomUUID().slice(0, 12);
         chrome.storage.local.set({ reporterId: rid });
       }
     });
-    // Initialise settings defaults if missing (single-source)
     chrome.storage.local.get(["settings"], (res) => {
       if (!res.settings) {
         chrome.storage.local.set({ settings: JSON.stringify(globalThis.ScamScannerConfig.DEFAULTS) });
       }
     });
-    // Context menus: remove all first, then create fresh (avoids duplicate ID errors on wakeups)
-    chrome.contextMenus.removeAll(() => {
-      if (chrome.runtime.lastError) return;
-      chrome.contextMenus.create({
-        id: "scan-link",
-        title: "Scan with ScamScanner UPI Firewall",
-        contexts: ["link", "image", "selection"]
-      });
-      chrome.contextMenus.create({
-        id: "scan-qr",
-        title: "Scan QR Code with ScamScanner",
-        contexts: ["image"]
-      });
-    });
+    ensureContextMenus();
+    ensureKeepAliveAlarm();
+    scanAllOpenTabs();
   }
 });
 
-// -- per-tab scan ledger: tabId → { [transaction_id]: finding } — cleared on tab removal / navigation --
+if (chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    ensureKeepAliveAlarm();
+    scanAllOpenTabs();
+  });
+}
+
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (!alarm || alarm.name !== KEEP_ALIVE_ALARM) return;
+    chrome.tabs.query({ active: true, lastFocusedWindow: true })
+      .then((tabs) => {
+        const tab = tabs && tabs[0];
+        if (tab && tab.id && isScannableUrl(tab.url)) {
+          triggerTabScan(tab.id, tab.url, true).catch(() => { });
+        }
+      })
+      .catch(() => { });
+  });
+}
+
+// Attach to currently open tabs immediately whenever the service worker starts/reloads
+ensureKeepAliveAlarm();
+setTimeout(scanAllOpenTabs, 200);
+
+// -- per-tab scan ledger: tabId → { [transaction_id]: finding } — backed by
+//    chrome.storage.session so findings survive MV3 service worker sleep. --
 const tabScanLedger = {};
+
+function _persistLedger() {
+  if (chrome.storage && chrome.storage.session) {
+    chrome.storage.session.set({ tabScanLedger, lastScannedTabId, lastWebTabId }).catch(() => { });
+  }
+}
+
+const _ledgerReady = (chrome.storage && chrome.storage.session)
+  ? chrome.storage.session.get(["tabScanLedger", "lastScannedTabId", "lastWebTabId"])
+    .then((res) => {
+      if (res && res.tabScanLedger && typeof res.tabScanLedger === "object") {
+        Object.assign(tabScanLedger, res.tabScanLedger);
+      }
+      if (res && typeof res.lastScannedTabId === "number") lastScannedTabId = res.lastScannedTabId;
+      if (res && typeof res.lastWebTabId === "number") lastWebTabId = res.lastWebTabId;
+    })
+    .catch(() => { })
+  : Promise.resolve();
 
 // Which tab should pages without a real browsing tab (full-screen mode) talk to?
 let lastScannedTabId = null; // tab that produced findings most recently
@@ -58,17 +363,45 @@ function rememberWebTab(tabId) {
         lastWebTabId = tabId;
       }
     })
-    .catch(() => {});
+    .catch(() => { });
 }
 
-chrome.tabs.onActivated.addListener((activeInfo) => rememberWebTab(activeInfo.tabId));
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  rememberWebTab(activeInfo.tabId);
+  updateToolbarBadge(activeInfo.tabId).catch(() => { });
+  triggerTabScan(activeInfo.tabId, null, true).catch(() => { });
+});
+
+if (chrome.windows && chrome.windows.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    chrome.tabs.query({ active: true, windowId })
+      .then((tabs) => {
+        const tab = tabs && tabs[0];
+        if (tab && tab.id && isScannableUrl(tab.url)) {
+          rememberWebTab(tab.id);
+          triggerTabScan(tab.id, tab.url, true).catch(() => { });
+        }
+      })
+      .catch(() => { });
+  });
+}
 
 function saveTabFinding(tabId, finding) {
   if (!tabId || !finding || !finding.transaction_id) return;
   if (!tabScanLedger[tabId]) tabScanLedger[tabId] = {};
+  // Deduplicate by upi_uri so re-scanning updates the row instead of piling up duplicates
+  if (finding.upi_uri) {
+    for (const [k, existing] of Object.entries(tabScanLedger[tabId])) {
+      if (existing && existing.upi_uri === finding.upi_uri) {
+        delete tabScanLedger[tabId][k];
+      }
+    }
+  }
   tabScanLedger[tabId][finding.transaction_id] = finding;
   lastScannedTabId = tabId;
   lastWebTabId = tabId;
+  _persistLedger();
   pushScanHistory(finding);
 }
 
@@ -80,7 +413,7 @@ function pushScanHistory(finding) {
   const fields = (finding.parsed_upi && finding.parsed_upi.fields) || {};
   const entry = {
     vpa: fields.pa || "",
-    tier: finding.tier || "OFFLINE_LOCAL_CHECK",
+    tier: finding.tier || "SERVER_UNAVAILABLE",
     risk_score: typeof finding.risk_score === "number" ? finding.risk_score : null,
     uri: finding.upi_uri || "",
     at: finding.analyzed_at || new Date().toISOString()
@@ -106,12 +439,18 @@ function tabFindings(tabId) {
   return Object.values(value);
 }
 
+const SERVER_WAKE_MSG = "Server may be waking up. Try again in a while.";
+
 // -- broadcast a finished analysis: to the tab (page UI) and to open extension pages --
-function broadcastFinding(finding, tabId) {
+function broadcastFinding(finding, tabId, qrBounds) {
   if (tabId) {
-    chrome.tabs.sendMessage(tabId, { type: "ANALYZE_RESULT", finding }).catch(() => {});
+    chrome.tabs.sendMessage(tabId, { type: "ANALYZE_RESULT", finding, qrBounds: qrBounds || null }).catch(() => { });
   }
-  chrome.runtime.sendMessage({ type: "ANALYZE_RESULT", finding, tabId: tabId || null }).catch(() => {});
+  chrome.runtime.sendMessage({ type: "ANALYZE_RESULT", finding, tabId: tabId || null }).catch(() => { });
+}
+
+function broadcastServerUnavailable(tabId) {
+  chrome.runtime.sendMessage({ type: "SERVER_UNAVAILABLE", error: SERVER_WAKE_MSG, tabId: tabId || null }).catch(() => { });
 }
 
 // -- TTL response cache (5s with demo overrides, 30s otherwise) --
@@ -162,41 +501,73 @@ function updateToolbarBadge(tabId) {
   });
 }
 
-// -- clear tab ledger on tab removal / top-level navigation --
+// -- clear tab ledger on tab removal / top-level navigation; actively scan on load/SPA URL change --
 chrome.tabs.onRemoved.addListener((tabId) => {
   delete tabScanLedger[tabId];
+  _tabSeenUris.delete(tabId);
+  _lastPixelScanByTab.delete(tabId);
+  _pixelScanInFlight.delete(tabId);
+  _persistLedger();
 });
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "loading") {
     // top-level navigation clears the ledger for that tab
     delete tabScanLedger[tabId];
-    updateToolbarBadge(tabId).catch(() => {});
+    _tabSeenUris.delete(tabId);
+    _persistLedger();
+    updateToolbarBadge(tabId).catch(() => { });
+  } else if (changeInfo.status === "complete" || changeInfo.url) {
+    const url = changeInfo.url || (tab && tab.url) || "";
+    if (isScannableUrl(url)) {
+      triggerTabScan(tabId, url, Boolean(tab && tab.active)).catch(() => { });
+    }
   }
 });
+
+function normalizeApiBase(raw) {
+  let base = String(raw || "").trim();
+  if (!base) return DEFAULT_API_BASE;
+  if (!/^https?:\/\//i.test(base)) base = "https://" + base;
+  // Strip trailing slashes and an accidental trailing /api/v1 suffix
+  return base.replace(/\/+$/, "").replace(/\/api\/v1$/i, "");
+}
 
 // -- read apiBaseUrl + apiKey from chrome.storage.local (single source) --
 function getApiConfig() {
   return chrome.storage.local.get(["apiBaseUrl", "apiKey"]).then((res) => {
-    const apiBase = res.apiBaseUrl || DEFAULT_API_BASE;
-    const apiKey = res.apiKey || "";
+    const apiBase = normalizeApiBase(res.apiBaseUrl);
+    const apiKey = String(res.apiKey || "").trim();
     return { apiBase, apiKey };
   });
 }
 
 // -- central API helper: read apiBaseUrl + apiKey from storage, build URL via new URL() —
-// Never use chrome.extension.getURL (removed in MV3). 4500ms AbortController timeout.
-// Attach X-API-Key header only when apiKey is non-empty. Safely parse JSON.
+// Never use chrome.extension.getURL (removed in MV3). Safe JSON parsing & longer timeout
+// for remote/Render cold starts. Attach X-API-Key header only when apiKey is non-empty.
 function apiFetch(path, options = {}) {
   return getApiConfig().then(({ apiBase, apiKey }) => {
-    const url = new URL(path, apiBase).href; // MV3-compliant URL construction
+    let url;
+    try {
+      url = new URL(path, apiBase + "/").href;
+    } catch (e) {
+      return {
+        ok: false,
+        status: 0,
+        apiBase,
+        data: null,
+        error: { message: "Invalid API URL: " + apiBase }
+      };
+    }
 
+    const timeoutMs = typeof options.timeoutMs === "number" ? options.timeoutMs : 15000;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const fetchOptions = {
       method: options.method || "GET",
       headers: {
-        "Content-Type": "application/json",
+        "Accept": "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...(apiKey && { "X-API-Key": apiKey }) // only attach when non-empty
       },
       signal: controller.signal
@@ -209,30 +580,45 @@ function apiFetch(path, options = {}) {
     return fetch(url, fetchOptions)
       .then(async (response) => {
         clearTimeout(timeoutId);
-        // Safely parse JSON — handle non-JSON / empty responses
-        let data;
+        let data = {};
         const contentType = response.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
-          data = await response.json();
-        } else {
-          // try text, fallback to empty object
-          const text = await response.text();
-          data = text ? JSON.parse(text) : {};
+        try {
+          if (contentType.includes("application/json")) {
+            data = await response.json();
+          } else {
+            const text = await response.text();
+            data = text ? JSON.parse(text) : {};
+          }
+        } catch (_) {
+          // Proxy/gateway returned non-JSON (e.g. HTML wake-up or 502 page)
+          data = {};
         }
         return {
           ok: response.ok,
           status: response.status,
+          apiBase,
           data,
-          error: response.ok ? null : { message: data.detail || "API Error", status: response.status }
+          error: response.ok
+            ? null
+            : {
+              message: (data && (data.detail || data.error)) || ("HTTP " + response.status),
+              status: response.status
+            }
         };
       })
       .catch((err) => {
         clearTimeout(timeoutId);
+        const isAbort = err && err.name === "AbortError";
         return {
           ok: false,
           status: 0,
+          apiBase,
           data: null,
-          error: { message: err.message || "Network error" }
+          error: {
+            message: isAbort
+              ? "Timed out after " + Math.round(timeoutMs / 1000) + "s"
+              : (err && err.message) || "Network error"
+          }
         };
       });
   });
@@ -281,73 +667,166 @@ function fetchImageDataUrl(imgUrl) {
     });
 }
 
-// -- offline pre-check: when the backend is unreachable, still flag COLLECT /
-//    MANDATE / malformed URIs locally instead of silently passing them through.
-//    Clearly labelled offline: no ML, no reputation lookup, no Gemini.
-function localOfflineFinding(upi_uri, intent_source) {
-  const isUri = /^upi:\/\//i.test(String(upi_uri || ""));
-  let params = {};
-  if (isUri && String(upi_uri).includes("?")) {
-    try {
-      params = Object.fromEntries(new URLSearchParams(String(upi_uri).split("?")[1]));
-    } catch (e) { params = {}; }
+// Local offline scanning is intentionally disabled: all verdicts come strictly from the server.
+
+// Shared server-side analysis helper used by both ANALYZE_UPI messages and passive pixel scans.
+function analyzeUpiUri({ upi_uri, intent_source, demoOverrides, tabId, passive, qrBounds }) {
+  // Respect short cooldown after server-down so passive scanning never hammers a sleeping server.
+  if (passive && _lastServerDownAt && (Date.now() - _lastServerDownAt < PASSIVE_SERVER_COOLDOWN_MS)) {
+    return Promise.resolve({
+      ok: false,
+      offline: true,
+      status: 0,
+      error: SERVER_WAKE_MSG
+    });
   }
 
-  const pa = params.pa || (isUri ? "" : String(upi_uri || "").trim());
-  const intent = /collect/i.test(upi_uri) ? "COLLECT" : /mandate/i.test(upi_uri) ? "MANDATE" : "PAY";
-  const suspicious = intent !== "PAY" || !pa;
+  const cacheSig = upi_uri + "|" + intent_source + "|" + (demoOverrides ? JSON.stringify(demoOverrides) : "");
+  const cacheTTL = (demoOverrides && demoOverrides.enabled) ? 5000 : 30000;
 
-  const tierInfo = globalThis.ScamScannerInterventions.mapInterventionTier(
-    suspicious ? 0.8 : 0.1,
-    suspicious ? "CRITICAL" : "LOW",
-    suspicious ? "BLOCK" : "ALLOW",
-    false
-  );
+  const cachedFinding = cacheGet(cacheSig, cacheTTL);
+  if (cachedFinding) {
+    if (tabId) {
+      markTabUriSeen(tabId, upi_uri);
+      saveTabFinding(tabId, cachedFinding);
+      updateToolbarBadge(tabId);
+      if (cachedFinding.explanation_status === "PENDING" && cachedFinding.transaction_id) {
+        chrome.tabs.sendMessage(tabId, {
+          type: "SHAP_POLL_START",
+          tx_id: cachedFinding.transaction_id
+        }).catch(() => { });
+      }
+    }
+    broadcastFinding(cachedFinding, tabId, qrBounds);
+    return Promise.resolve({ cached: true, finding: cachedFinding });
+  }
 
-  return {
-    transaction_id: "LOCAL_" + Date.now(),
-    upi_uri: upi_uri,
-    intent_source: intent_source,
-    offline: true,
-    risk_score: suspicious ? 0.8 : 0.1,
-    risk_level: suspicious ? "CRITICAL" : "LOW",
-    firewall_decision: suspicious ? "BLOCK" : "ALLOW",
-    triggered_rules: suspicious ? ["OFFLINE_LOCAL_" + intent] : [],
-    explanations: ["Backend unreachable — local pre-check only (no ML, reputation or Gemini lookup)."],
-    ml_prediction: { status: "SKIPPED_OFFLINE", model_available: false, missing_features: [] },
-    explanation_status: "DISABLED",
-    parsed_upi: {
-      is_valid: isUri,
-      intent_type: intent,
-      fields: {
-        pa: pa || null,
-        raw_pa: pa || null,
-        pn: params.pn || null,
-        am: params.am !== undefined ? Number(params.am) : null,
-        cu: params.cu || null
-      },
-      pn_trusted: false,
-      warnings: suspicious ? ["OFFLINE_LOCAL_CHECK"] : [],
-      original_uri: upi_uri
-    },
-    vpa_validation: null,
-    brand_analysis: null,
-    reputation: null,
-    transaction_intelligence: null,
-    gemini_intelligence: null,
-    latency_ms: 0,
-    analyzed_at: new Date().toISOString(),
-    tier: tierInfo.tier
+  const txId = "EXT_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const analyzeBody = {
+    upi_uri,
+    transaction_id: txId,
+    intent_source: intent_source || "chrome_dom"
   };
+
+  if (demoOverrides && demoOverrides.enabled) {
+    if (demoOverrides.amount !== undefined && String(demoOverrides.amount).trim() !== "") {
+      const amt = Number(demoOverrides.amount);
+      if (!Number.isNaN(amt) && amt >= 0) analyzeBody.amount = amt;
+    }
+    if (demoOverrides.is_new_vpa !== undefined) analyzeBody.is_new_vpa = Boolean(demoOverrides.is_new_vpa);
+    if (demoOverrides.sim_changed_24h !== undefined) analyzeBody.sim_changed_24h = Boolean(demoOverrides.sim_changed_24h);
+    if (demoOverrides.is_new_device !== undefined) analyzeBody.is_new_device = Boolean(demoOverrides.is_new_device);
+    if (demoOverrides.is_odd_hour !== undefined) analyzeBody.is_odd_hour = Boolean(demoOverrides.is_odd_hour);
+  } else {
+    analyzeBody.is_new_vpa = null;
+    analyzeBody.sim_changed_24h = null;
+    analyzeBody.is_new_device = null;
+    analyzeBody.is_odd_hour = null;
+    analyzeBody.amount = null;
+  }
+
+  return apiFetch("/api/v1/analyze", {
+    method: "POST",
+    body: analyzeBody
+  }).then((result) => {
+    if (!result.ok) {
+      const status = result.status || 0;
+      const isWakingOrDown = status === 0 || status === 502 || status === 503 || status === 504;
+      if (isWakingOrDown) {
+        _lastServerDownAt = Date.now();
+        broadcastServerUnavailable(tabId);
+        return {
+          ok: false,
+          offline: true,
+          status,
+          apiBase: result.apiBase,
+          error: SERVER_WAKE_MSG
+        };
+      }
+      const httpMsg = status === 401 || status === 403
+        ? "Server online, but X-API-Key is missing or invalid (HTTP " + status + "). Check Settings."
+        : ((result.error && result.error.message) || ("HTTP " + status));
+      return {
+        ok: false,
+        offline: false,
+        status,
+        apiBase: result.apiBase,
+        error: httpMsg
+      };
+    }
+
+    _lastServerDownAt = 0;
+    const data = result.data;
+    const finding = {
+      transaction_id: data.transaction_id,
+      upi_uri: upi_uri,
+      intent_source: intent_source,
+      risk_score: data.risk_score,
+      risk_level: data.risk_level,
+      firewall_decision: data.firewall_decision,
+      triggered_rules: data.triggered_rules || [],
+      explanations: data.explanations || [],
+      ml_prediction: data.ml_prediction,
+      explanation_status: data.explanation_status,
+      parsed_upi: data.parsed_upi,
+      vpa_validation: data.vpa_validation,
+      brand_analysis: data.brand_analysis,
+      reputation: data.reputation,
+      transaction_intelligence: data.transaction_intelligence,
+      gemini_intelligence: data.gemini_intelligence,
+      latency_ms: data.latency_ms,
+      analyzed_at: data.analyzed_at,
+      tier: (() => {
+        if (data.firewall_decision === "BLOCK" || data.risk_level === "CRITICAL" || data.risk_score > 0.75) return "HIGH_BLOCK_ESCROW";
+        if (data.firewall_decision === "WARN" || (data.risk_score >= 0.40 && data.risk_score <= 0.75)) return "MEDIUM_PAUSE_30S";
+        if (data.firewall_decision === "ALLOW" && data.risk_score < 0.40) return "LOW_SAFE_HANDOFF";
+        return "SERVER_UNAVAILABLE";
+      })()
+    };
+    cacheSet(cacheSig, finding);
+
+    if (tabId) {
+      markTabUriSeen(tabId, upi_uri);
+      saveTabFinding(tabId, finding);
+      updateToolbarBadge(tabId);
+    }
+
+    broadcastFinding(finding, tabId, qrBounds);
+
+    if (data.explanation_status === "PENDING" && tabId) {
+      chrome.tabs.sendMessage(tabId, { type: "SHAP_POLL_START", tx_id: data.transaction_id }).catch(() => { });
+    }
+
+    return { cached: false, finding };
+  });
 }
 
 // -- chrome.runtime.onMessage handlers (MV3, return true when replying asynchronously) --
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // IMPORTANT: return true when we plan to call sendResponse later (async)
 
-  // HEALTH_CHECK -> GET /api/v1/health
+  // REQUEST_PIXEL_SCAN -> passive visible-tab QR scan triggered by active page observer
+  if (message.type === "REQUEST_PIXEL_SCAN") {
+    const tabId = message.tabId || (sender && sender.tab ? sender.tab.id : null);
+    if (tabId) {
+      autoScanVisibleTab(tabId, Boolean(message.force)).then((found) => {
+        if (sendResponse) sendResponse({ ok: true, found });
+      });
+    } else if (sendResponse) {
+      sendResponse({ ok: false, found: false });
+    }
+    return true;
+  }
+
+  // HEALTH_CHECK -> GET /api/v1/health (fallback to /health if 404)
   if (message.type === "HEALTH_CHECK") {
-    apiFetch("/api/v1/health", { method: "GET" })
+    apiFetch("/api/v1/health", { method: "GET", timeoutMs: 12000 })
+      .then((result) => {
+        if (!result.ok && result.status === 404) {
+          return apiFetch("/health", { method: "GET", timeoutMs: 12000 });
+        }
+        return result;
+      })
       .then((result) => {
         if (sendResponse) sendResponse(result);
       });
@@ -356,120 +835,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // ANALYZE_UPI -> checks TTL cache, calls POST /api/v1/analyze, saves finding, badge, SHAP poll
   if (message.type === "ANALYZE_UPI") {
-    const { upi_uri, intent_source, demoOverrides } = message;
-    // The tab the scan belongs to: explicit tabId, else the tab that sent the message.
+    const { upi_uri, intent_source, demoOverrides, passive } = message;
     const tabId = message.tabId || (sender && sender.tab ? sender.tab.id : null);
-    // TTL cache key: `${upi_uri}|${intent_source}|${cacheSig}`
-    const cacheSig = upi_uri + "|" + intent_source + "|" + (demoOverrides ? JSON.stringify(demoOverrides) : "");
-    const cacheTTL = (demoOverrides && demoOverrides.enabled) ? 5000 : 30000;
-
-    // Check cache
-    const cachedFinding = cacheGet(cacheSig, cacheTTL);
-    if (cachedFinding) {
-      // update badge + tab ledger from cache
-      if (tabId) {
-        saveTabFinding(tabId, cachedFinding);
-        updateToolbarBadge(tabId);
-        // if explanation_status === "PENDING", trigger SHAP poll from cached state
-        if (cachedFinding.explanation_status === "PENDING" && cachedFinding.transaction_id) {
-          chrome.tabs.sendMessage(tabId, {
-            type: "SHAP_POLL_START",
-            tx_id: cachedFinding.transaction_id
-          }).catch(() => {});
-        }
-      }
-      if (sendResponse) sendResponse({ cached: true, finding: cachedFinding });
+    if (passive && tabId && wasTabUriSeenRecently(tabId, upi_uri)) {
+      const existing = Object.values(tabScanLedger[tabId] || {}).find((f) => f && f.upi_uri === upi_uri) || null;
+      if (sendResponse) sendResponse({ skipped: true, finding: existing });
       return true;
     }
-
-    // Not in cache — call POST /api/v1/analyze
-    // Only attach demoOverrides fields when enabled === true; otherwise send null/omit
-    const analyzeBody = { upi_uri, transaction_id: "EXT_AUTO_" + Date.now() };
-
-    if (demoOverrides && demoOverrides.enabled) {
-      // attach override fields
-      if (demoOverrides.amount !== undefined && demoOverrides.amount !== "") analyzeBody.amount = demoOverrides.amount;
-      if (demoOverrides.is_new_vpa !== undefined) analyzeBody.is_new_vpa = demoOverrides.is_new_vpa;
-      if (demoOverrides.sim_changed_24h !== undefined) analyzeBody.sim_changed_24h = demoOverrides.sim_changed_24h;
-      if (demoOverrides.is_new_device !== undefined) analyzeBody.is_new_device = demoOverrides.is_new_device;
-      if (demoOverrides.is_odd_hour !== undefined) analyzeBody.is_odd_hour = demoOverrides.is_odd_hour;
-    } else {
-      // during normal browsing: send only real fields (upi_uri is enough; others null/omitted)
-      analyzeBody.is_new_vpa = null;
-      analyzeBody.sim_changed_24h = null;
-      analyzeBody.is_new_device = null;
-      analyzeBody.is_odd_hour = null;
-      analyzeBody.amount = null;
-    }
-
-    return apiFetch("/api/v1/analyze", {
-      method: "POST",
-      body: analyzeBody
-    }).then((result) => {
-      if (!result.ok) {
-        // status 0 = network/timeout — fall back to the local pre-check
-        if (result.status === 0) {
-          const offlineFinding = localOfflineFinding(upi_uri, intent_source);
-          cacheSet(cacheSig, offlineFinding);
-          if (tabId) {
-            saveTabFinding(tabId, offlineFinding);
-            updateToolbarBadge(tabId);
-          }
-          broadcastFinding(offlineFinding, tabId);
-          if (sendResponse) sendResponse({ cached: false, offline: true, finding: offlineFinding });
-          return true;
-        }
-        if (sendResponse) sendResponse(result);
-        return true;
-      }
-      const data = result.data;
-
-      // Save to TTL cache
-      const finding = {
-        transaction_id: data.transaction_id,
-        upi_uri: upi_uri,
-        intent_source: intent_source,
-        risk_score: data.risk_score,
-        risk_level: data.risk_level,
-        firewall_decision: data.firewall_decision,
-        triggered_rules: data.triggered_rules || [],
-        explanations: data.explanations || [],
-        ml_prediction: data.ml_prediction,
-        explanation_status: data.explanation_status,
-        parsed_upi: data.parsed_upi,
-        vpa_validation: data.vpa_validation,
-        brand_analysis: data.brand_analysis,
-        reputation: data.reputation,
-        transaction_intelligence: data.transaction_intelligence,
-        gemini_intelligence: data.gemini_intelligence,
-        latency_ms: data.latency_ms,
-        analyzed_at: data.analyzed_at,
-        tier: (() => {
-          if (data.firewall_decision === "BLOCK" || data.risk_level === "CRITICAL" || data.risk_score > 0.75) return "HIGH_BLOCK_ESCROW";
-          if (data.firewall_decision === "WARN" || (data.risk_score >= 0.40 && data.risk_score <= 0.75)) return "MEDIUM_PAUSE_30S";
-          if (data.firewall_decision === "ALLOW" && data.risk_score < 0.40) return "LOW_SAFE_HANDOFF";
-          return "OFFLINE_LOCAL_CHECK";
-        })()
-      };
-      cacheSet(cacheSig, finding);
-
-      // save to tab ledger + update badge
-      if (tabId) {
-        saveTabFinding(tabId, finding);
-        updateToolbarBadge(tabId);
-      }
-
-      // tell the page and any open extension page that a scan finished
-      broadcastFinding(finding, tabId);
-
-      // trigger async SHAP polling when explanation_status === "PENDING"
-      if (data.explanation_status === "PENDING" && tabId) {
-        chrome.tabs.sendMessage(tabId, { type: "SHAP_POLL_START", tx_id: data.transaction_id }).catch(() => {});
-      }
-
-      if (sendResponse) sendResponse({ cached: false, finding });
-      return true;
-    });
+    analyzeUpiUri({ upi_uri, intent_source, demoOverrides, tabId, passive: Boolean(passive) })
+      .then((res) => {
+        if (sendResponse) sendResponse(res);
+      });
+    return true; // keep MV3 message channel open for async sendResponse
   }
 
   // FETCH_SHAP -> GET /api/v1/intelligence/shap/{tx_id} with backoff (300/800/1500/2500ms)
@@ -480,7 +857,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     const attempt = (n) => {
       setTimeout(() => {
-        apiFetch(`/api/v1/intelligence/shap/${tx_id}`, { method: "GET" })
+        apiFetch(`/api/v1/intelligence/shap/${encodeURIComponent(tx_id)}`, { method: "GET" })
           .then((result) => {
             const ready = result.ok && result.data && Array.isArray(result.data.top_features);
             if (ready) {
@@ -537,18 +914,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     };
 
-    return apiFetch("/api/v1/threat-intelligence/reports", {
+    apiFetch("/api/v1/threat-intelligence/reports", {
       method: "POST",
       body: reportBody
     }).then((result) => {
       if (sendResponse) sendResponse(result);
-      return true;
     });
+    return true;
   }
 
   // FETCH_THREAT_FEED -> GET /api/v1/threat-intelligence/feed?limit=15
   if (message.type === "FETCH_THREAT_FEED") {
-    return apiFetch("/api/v1/threat-intelligence/feed?limit=15", { method: "GET" })
+    apiFetch("/api/v1/threat-intelligence/feed?limit=15", { method: "GET" })
       .then((result) => {
         if (sendResponse) sendResponse(result);
       });
@@ -558,33 +935,61 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // LOOKUP_THREAT -> GET /api/v1/threat-intelligence/lookup/{vpa}
   if (message.type === "LOOKUP_THREAT") {
     const { vpa } = message;
-    return apiFetch(`/api/v1/threat-intelligence/lookup/${vpa}`, { method: "GET" })
+    apiFetch(`/api/v1/threat-intelligence/lookup/${encodeURIComponent(vpa || "")}`, { method: "GET" })
       .then((result) => {
         if (sendResponse) sendResponse(result);
       });
     return true; // async
   }
 
+  // CAPTURE_VISIBLE_TAB -> screenshot current active tab pixels so Scan This Tab
+  // can decode QRs rendered in WhatsApp Web lightbox, PDFs, CSS backgrounds, or iframes.
+  if (message.type === "CAPTURE_VISIBLE_TAB") {
+    const captureOpts = { format: "png" };
+    const capturePromise = (sender && sender.tab && typeof sender.tab.windowId === "number")
+      ? chrome.tabs.captureVisibleTab(sender.tab.windowId, captureOpts)
+      : chrome.tabs.captureVisibleTab(captureOpts);
+    capturePromise
+      .then((dataUrl) => {
+        if (sendResponse) sendResponse({ ok: true, dataUrl });
+      })
+      .catch((err) => {
+        if (sendResponse) sendResponse({ ok: false, error: (err && err.message) || "capture failed" });
+      });
+    return true;
+  }
+
+  // OPEN_URL -> safely open tabs from content scripts (chrome.windows is unavailable there)
+  if (message.type === "OPEN_URL" && message.url) {
+    chrome.tabs.create({ url: message.url }).catch(() => { });
+    if (sendResponse) sendResponse({ ok: true });
+    return true;
+  }
+
   // FETCH_IMAGE_DATA_URL -> calls fixed fetchImageDataUrl
   if (message.type === "FETCH_IMAGE_DATA_URL") {
     const { imgUrl } = message;
-    return fetchImageDataUrl(imgUrl).then((result) => {
+    fetchImageDataUrl(imgUrl).then((result) => {
       if (sendResponse) sendResponse(result);
     });
     return true; // async
   }
 
-  // GET_SCAN_CONTEXT -> which tab pages should read/scan when the caller is
-  // itself an extension page (full-screen mode has no browsing tab of its own)
+  // GET_SCAN_CONTEXT -> wait for session restore so SW wakeups don't lose last tab
   if (message.type === "GET_SCAN_CONTEXT") {
-    if (sendResponse) sendResponse({ tabId: lastScannedTabId || lastWebTabId || null });
+    _ledgerReady.then(() => {
+      if (sendResponse) sendResponse({ tabId: lastScannedTabId || lastWebTabId || null });
+    });
     return true;
   }
 
-  // GET_TAB_FINDINGS -> always an array of findings for that tab
+  // GET_TAB_FINDINGS -> always an array of findings for that tab (restored from session)
   if (message.type === "GET_TAB_FINDINGS") {
-    const findings = tabFindings(message.tabId);
-    if (sendResponse) sendResponse({ findings });
+    _ledgerReady.then(() => {
+      const targetTabId = message.tabId || (sender && sender.tab ? sender.tab.id : null);
+      const findings = tabFindings(targetTabId);
+      if (sendResponse) sendResponse({ findings });
+    });
     return true; // async
   }
 
@@ -593,7 +998,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "SHOW_REPORT_FORM") {
     const vpa = message.vpa || "";
     const url = chrome.runtime.getURL("feed.html") + (vpa ? "?vpa=" + encodeURIComponent(vpa) : "");
-    chrome.tabs.create({ url }).catch(() => {});
+    chrome.tabs.create({ url }).catch(() => { });
     if (sendResponse) sendResponse({ ok: true });
     return true;
   }
@@ -603,7 +1008,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     responseCache.clear();
     if (message.tabId) {
       delete tabScanLedger[message.tabId];
-      updateToolbarBadge(message.tabId).catch(() => {});
+      _tabSeenUris.delete(message.tabId);
+      _lastPixelScanByTab.delete(message.tabId);
+      _persistLedger();
+      updateToolbarBadge(message.tabId).catch(() => { });
     }
     if (sendResponse) sendResponse({ ok: true });
     return true; // async
@@ -611,14 +1019,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // GET_SETTINGS / SAVE_SETTINGS -> read/write chrome.storage.local
   if (message.type === "GET_SETTINGS") {
-    return chrome.storage.local.get(null).then((res) => {
+    chrome.storage.local.get(null).then((res) => {
       if (sendResponse) sendResponse(res);
     });
     return true; // async
   }
 
   if (message.type === "SAVE_SETTINGS") {
-    return chrome.storage.local.set(message.settings).then(() => {
+    chrome.storage.local.set(message.settings).then(() => {
       if (sendResponse) sendResponse({ ok: true });
     });
     return true; // async
@@ -635,7 +1043,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // Expose global config for content scripts / popup
 globalThis.ScamScannerConfig = globalThis.ScamScannerConfig || {
   DEFAULTS: {
-    apiBaseUrl: "http://127.0.0.1:8000",
+    apiBaseUrl: "https://scamscanner-kyv4.onrender.com",
     portalBaseUrl: "http://localhost:3000",
     apiKey: ""
   },
@@ -649,5 +1057,5 @@ globalThis.ScamScannerConfig = globalThis.ScamScannerConfig || {
     "mail.proton.me": "email_webmail",
     "mail.googlemail.com": "email_webmail"
   },
-  getIntentSource: function() { const h = typeof window !== 'undefined' ? window.location.hostname : ''; return globalThis.ScamScannerConfig.INTENT_SOURCE_MAPPER[h] || "chrome_dom"; }
+  getIntentSource: function () { const h = typeof window !== 'undefined' ? window.location.hostname : ''; return globalThis.ScamScannerConfig.INTENT_SOURCE_MAPPER[h] || "chrome_dom"; }
 };

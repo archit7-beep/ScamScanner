@@ -62,19 +62,19 @@
       // draw finder-pattern-like blocks at three corners (simplified)
       const s = Math.min(30, Math.floor(w / 7), Math.floor(h / 7));
       // top-left
-      ctx.fillStyle "#fff"; ctx.fillRect(0, 0, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(0, s, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(0, s*2, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, s, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, s*2, s, s);
       // top-right
-      ctx.fillStyle "#fff"; ctx.fillRect(w - s, 0, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(w - s*2, 0, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(w - s*2, s, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(w - s, 0, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(w - s*2, 0, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(w - s*2, s, s, s);
       // bottom-left
-      ctx.fillStyle "#fff"; ctx.fillRect(0, h - s, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(0, h - s*2, s, s);
-      ctx.fillStyle "#fff"; ctx.fillRect(s, h - s*2, s, s);
-      // draw the URI as text (this is what the minimal jsQR stub detects)
-      ctx.fillStyle "#10b981";
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, h - s, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, h - s*2, s, s);
+      ctx.fillStyle = "#fff"; ctx.fillRect(s, h - s*2, s, s);
+      // draw the URI as text
+      ctx.fillStyle = "#10b981";
       ctx.font = `${Math.max(12, Math.floor(w / 10))}px system-ui`;
       ctx.fillText(uri, 10, 30);
       return canvas;

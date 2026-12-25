@@ -35,17 +35,41 @@ function applyMode() {
   document.documentElement.dataset.mode = detectPopupMode() ? "popup" : "full";
 }
 
+const WEBSITE_URL = "https://scam-scanner5.vercel.app/";
+
 // Set early (before first paint) to avoid a layout flash, then confirm once
 // the document has been laid out — popup windows can report a stale width.
 applyMode();
-document.addEventListener("DOMContentLoaded", applyMode);
+document.addEventListener("DOMContentLoaded", () => {
+  applyMode();
+  const websiteBtn = document.getElementById("headerWebsiteBtn");
+  if (websiteBtn) {
+    websiteBtn.addEventListener("click", () => {
+      if (chrome && chrome.tabs && typeof chrome.tabs.create === "function") {
+        chrome.tabs.create({ url: WEBSITE_URL }).catch(() => {
+          window.open(WEBSITE_URL, "_blank", "noopener");
+        });
+      } else {
+        window.open(WEBSITE_URL, "_blank", "noopener");
+      }
+    });
+  }
+});
 
-// ---- Status pill (called by popup.js after every HEALTH_CHECK) ----
-window.updateStatus = function (healthy) {
+// ---- Status pill (called by popup.js before & after every HEALTH_CHECK) ----
+window.updateStatus = function (state) {
   const pill = document.querySelector(".app-status-pill");
   if (!pill) return;
-  pill.textContent = healthy ? "● Healthy" : "● Offline";
-  pill.className = "app-status-pill " + (healthy ? "healthy" : "offline");
+  if (state === "checking") {
+    pill.textContent = "Checking…";
+    pill.className = "app-status-pill checking";
+  } else if (state) {
+    pill.textContent = "Online";
+    pill.className = "app-status-pill healthy";
+  } else {
+    pill.textContent = "Offline";
+    pill.className = "app-status-pill offline";
+  }
 };
 
 /* ============================================================
@@ -152,20 +176,3 @@ window.appSetBusy = function (btn, busy, label) {
   }
 };
 
-// ---- Full Screen ↗: open this same page in its own tab ----
-function openFullScreen() {
-  const page = window.location.pathname.split("/").pop() || "popup.html";
-  const url = chrome.runtime.getURL(page + "?mode=full");
-  try {
-    const created = chrome.tabs.create({ url });
-    if (created && typeof created.catch === "function") created.catch(() => window.open(url, "_blank"));
-  } catch (e) {
-    window.open(url, "_blank");
-  }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".app-fullscreen-btn").forEach((btn) => {
-    btn.addEventListener("click", openFullScreen);
-  });
-});

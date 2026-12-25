@@ -10,12 +10,21 @@
 <body>
   <header class="app-header" role="banner">
     <a class="app-brand" href="popup.html" title="Back to home">
-      <div class="app-brand-circle">SS</div>
+      <div class="app-brand-circle" aria-hidden="true">
+        <img src="icons/logo.png" alt="" width="28" height="28">
+      </div>
       <h1 class="app-brand-title tracked">ScamScanner</h1>
     </a>
-    <span class="app-status-pill healthy" id="statusPill">● Healthy</span>
+    <nav class="app-paren-nav" aria-label="Primary">
+      <a href="popup.html">Home</a>
+      <a href="tab.html">Scan</a>
+      <a href="check.html">Check</a>
+      <a href="feed.html" class="is-current">Feed</a>
+      <a href="settings.html">Settings</a>
+    </nav>
     <div class="app-header-right">
-      <button class="app-fullscreen-btn" aria-label="Full screen">Full Screen ↗</button>
+      <button type="button" class="app-header-btn" id="headerWebsiteBtn">Website</button>
+      <span class="app-status-pill checking" id="statusPill">Checking…</span>
     </div>
   </header>
 
@@ -90,7 +99,6 @@
           <a href="popup.html">Home</a>
           <span class="app-version">community powered</span>
         </div>
-        <button class="app-fullscreen-btn">Open Full Screen ↗</button>
       </footer>
     </section>
   </main>

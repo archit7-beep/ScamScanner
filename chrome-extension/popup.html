@@ -10,29 +10,38 @@
 <body>
   <header class="app-header" role="banner">
     <a class="app-brand" href="popup.html" title="ScamScanner home">
-      <div class="app-brand-circle">SS</div>
+      <div class="app-brand-circle" aria-hidden="true">
+        <img src="icons/logo.png" alt="" width="28" height="28">
+      </div>
       <h1 class="app-brand-title tracked">ScamScanner</h1>
     </a>
-    <span class="app-status-pill healthy" id="statusPill">● Healthy</span>
+    <nav class="app-paren-nav" aria-label="Primary">
+      <a href="popup.html" class="is-current">Home</a>
+      <a href="tab.html">Scan</a>
+      <a href="check.html">Check</a>
+      <a href="feed.html">Feed</a>
+      <a href="settings.html">Settings</a>
+    </nav>
     <div class="app-header-right">
-      <button class="app-fullscreen-btn" aria-label="Full screen">Full Screen ↗</button>
+      <button type="button" class="app-header-btn" id="headerWebsiteBtn">Website</button>
+      <span class="app-status-pill checking" id="statusPill">Checking…</span>
     </div>
   </header>
 
   <main class="app-shell" role="main">
     <section class="app-panel home active" id="panel-home">
       <div class="app-hero">
-        <span class="app-eyebrow">UPI fraud firewall · real time</span>
-        <h2 class="app-hero-text">Check before you pay.</h2>
-        <p class="app-hero-sub">Every QR code and <code>upi://</code> link you meet is checked against the
-          firewall, the fraud model and community reports — before you tap Pay.</p>
-        <span class="app-hero-sticker">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3.2l6.8 2.9v5.3c0 4-2.7 7.3-6.8 8.4-4.1-1.1-6.8-4.4-6.8-8.4V6.1L12 3.2z"/>
-            <path d="M9.1 12.1l2 2 3.8-4.1"/>
-          </svg>
-          <span>QR shield</span>
-        </span>
+        <span class="app-eyebrow">UPI Fraud Firewall · Real Time</span>
+        <h2 class="app-hero-text">Verify Every UPI Scan in One Click</h2>
+        <p class="app-hero-sub">Inspect every QR code and <code>upi://</code> link against the
+          firewall, fraud model, and community reports — before you tap Pay.</p>
+        <div class="app-hero-ctas">
+          <a class="btn-editorial-primary" href="tab.html">Scan This Tab</a>
+          <a class="btn-editorial-secondary" href="check.html">Quick Check</a>
+        </div>
+        <div class="app-hero-art vf-box">
+          <img src="icons/hero-stipple.png" alt="Stippled hands framing an optical scanner shield" />
+        </div>
       </div>
 
       <!-- Live protection status, painted by popup.js after HEALTH_CHECK -->
@@ -54,16 +63,6 @@
       </div>
 
       <div class="app-section-head">
-        <h3>Recent activity</h3>
-        <a href="tab.html">This tab →</a>
-      </div>
-      <div class="app-recent" id="recentList">
-        <div class="app-empty-state app-empty-compact">
-          <p class="app-empty-text">Nothing scanned yet — open a page with QR codes or payment links.</p>
-        </div>
-      </div>
-
-      <div class="app-section-head">
         <h3>Tools</h3>
       </div>
       <nav class="app-menu-cards" aria-label="Sections">
@@ -79,7 +78,7 @@
           </span>
           <h3>Scan This Tab</h3>
           <p>Inspect QR codes &amp; UPI links on this page</p>
-          <div class="arrow" aria-hidden="true">→</div>
+          <div class="arrow" aria-hidden="true">┘</div>
         </a>
 
         <a class="app-menu-card" href="check.html">
@@ -92,7 +91,7 @@
           </span>
           <h3>Quick Check</h3>
           <p>Paste any upi:// URI or VPA</p>
-          <div class="arrow" aria-hidden="true">→</div>
+          <div class="arrow" aria-hidden="true">┘</div>
         </a>
 
         <a class="app-menu-card" href="feed.html">
@@ -105,7 +104,7 @@
           </span>
           <h3>Threat Feed</h3>
           <p>Community alerts &amp; report a scam</p>
-          <div class="arrow" aria-hidden="true">→</div>
+          <div class="arrow" aria-hidden="true">┘</div>
         </a>
 
         <a class="app-menu-card" href="settings.html">
@@ -123,17 +122,26 @@
             </svg>
           </span>
           <h3>Settings</h3>
-          <p>Backend URL, API key &amp; Demo Simulator</p>
-          <div class="arrow" aria-hidden="true">→</div>
+          <p>Demo Simulator &amp; extension info</p>
+          <div class="arrow" aria-hidden="true">┘</div>
         </a>
       </nav>
+
+      <div class="app-section-head">
+        <h3>Recent activity</h3>
+        <a href="tab.html">This tab</a>
+      </div>
+      <div class="app-recent" id="recentList">
+        <div class="app-empty-state app-empty-compact">
+          <p class="app-empty-text">Nothing scanned yet — open a page with QR codes or payment links.</p>
+        </div>
+      </div>
 
       <footer class="app-footer">
         <div class="app-footer-left">
           <a href="help.html">How it works / Help</a>
-          <span class="app-version">v1.0 · local only</span>
+          <span class="app-version">v1.0 · live server</span>
         </div>
-        <button class="app-fullscreen-btn">Open Full Screen ↗</button>
       </footer>
     </section>
   </main>

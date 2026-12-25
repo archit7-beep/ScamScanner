@@ -40,11 +40,11 @@ globalThis.ScamScannerInterventions.mapInterventionTier = function mapInterventi
     };
   }
 
-  // Priority 4: Offline local check (backend unreachable / timeout)
+  // Priority 4: Server unavailable (no local scan fallback)
   return {
-    tier: "OFFLINE_LOCAL_CHECK",
+    tier: "SERVER_UNAVAILABLE",
     badgeClass: "offline",
-    displayReason: "OFFLINE"
+    displayReason: "SERVER_WAKING_UP"
   };
 };
 
@@ -130,7 +130,7 @@ globalThis.ScamScannerInterventions.getBadgeInfo = function getBadgeInfo(reputat
  * Returns the intervention tier string and count text for the toolbar badge.
  */
 globalThis.ScamScannerInterventions.getBadgeCountText = function getBadgeCountText(tiers) {
-  const counts = { HIGH_BLOCK_ESCROW: 0, MEDIUM_PAUSE_30S: 0, LOW_SAFE_HANDOFF: 0, OFFLINE_LOCAL_CHECK: 0 };
+  const counts = { HIGH_BLOCK_ESCROW: 0, MEDIUM_PAUSE_30S: 0, LOW_SAFE_HANDOFF: 0, SERVER_UNAVAILABLE: 0 };
   for (const tier of tiers) {
     if (counts[tier] !== undefined) counts[tier]++;
   }

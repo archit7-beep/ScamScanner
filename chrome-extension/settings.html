@@ -10,12 +10,21 @@
 <body>
   <header class="app-header" role="banner">
     <a class="app-brand" href="popup.html" title="Back to home">
-      <div class="app-brand-circle">SS</div>
+      <div class="app-brand-circle" aria-hidden="true">
+        <img src="icons/logo.png" alt="" width="28" height="28">
+      </div>
       <h1 class="app-brand-title tracked">ScamScanner</h1>
     </a>
-    <span class="app-status-pill healthy" id="statusPill">● Healthy</span>
+    <nav class="app-paren-nav" aria-label="Primary">
+      <a href="popup.html">Home</a>
+      <a href="tab.html">Scan</a>
+      <a href="check.html">Check</a>
+      <a href="feed.html">Feed</a>
+      <a href="settings.html" class="is-current">Settings</a>
+    </nav>
     <div class="app-header-right">
-      <button class="app-fullscreen-btn" aria-label="Full screen">Full Screen ↗</button>
+      <button type="button" class="app-header-btn" id="headerWebsiteBtn">Website</button>
+      <span class="app-status-pill checking" id="statusPill">Checking…</span>
     </div>
   </header>
 
@@ -25,41 +34,8 @@
         <div class="app-page-head-main">
           <span class="app-eyebrow">Configuration</span>
           <h2 class="app-page-title">Settings</h2>
-          <p class="app-page-sub">Where the extension sends its analysis, and the developer demo simulator.</p>
+          <p class="app-page-sub">Developer demo simulator and extension details.</p>
         </div>
-      </div>
-
-      <div class="app-settings-card">
-        <div class="app-card-head">
-          <h4>Connection settings</h4>
-          <span class="app-conn-state" id="connState"><span class="app-live-dot"></span> not tested</span>
-        </div>
-
-        <div class="app-setting-row">
-          <label for="settingApiBase">API base URL</label>
-          <input type="text" id="settingApiBase" placeholder="http://127.0.0.1:8000" spellcheck="false" />
-          <span class="app-field-hint">Backend that runs the firewall, fraud model and Gemini lookups.</span>
-        </div>
-
-        <div class="app-setting-row">
-          <label for="settingPortalBase">Web portal base URL</label>
-          <input type="text" id="settingPortalBase" placeholder="http://localhost:3000" spellcheck="false" />
-          <span class="app-field-hint">Used by “Open 1930 Dossier” to pre-fill the report template.</span>
-        </div>
-
-        <div class="app-setting-row">
-          <label for="settingApiKey">X-API-Key <span class="opt">(optional)</span></label>
-          <input type="password" id="settingApiKey" placeholder="Leave empty if not required" />
-        </div>
-
-        <div class="app-setting-actions">
-          <button class="app-btn-full app-btn-primary app-btn-auto" id="testConn" type="button">
-            <span class="btn-label">Test &amp; save</span>
-          </button>
-          <button class="app-btn-full secondary app-btn-auto" id="resetDefaults" type="button">Reset</button>
-        </div>
-        <p class="app-form-msg" id="settingsMsg"></p>
-        <div class="app-meta" id="connMeta" style="display:none;"></div>
       </div>
 
       <div class="app-demo-card">
@@ -97,7 +73,7 @@
           <li><strong>Runs locally.</strong> Nothing is sent anywhere except your own backend.</li>
           <li><strong>No CDNs, no analytics.</strong> All scripts are bundled in the package.</li>
           <li><strong>Display names are never trusted.</strong> The <code>pn</code> field is stripped and shown as a warning.</li>
-          <li><strong>Offline mode.</strong> If the backend is down, COLLECT / MANDATE links are still flagged locally.</li>
+          <li><strong>No local scan fallback.</strong> If the server does not respond, the extension displays a message asking you to try again while it wakes up.</li>
         </ul>
       </div>
 
@@ -106,7 +82,6 @@
           <a href="popup.html">Home</a>
           <span class="app-version">v1.0 · manifest v3</span>
         </div>
-        <button class="app-fullscreen-btn">Open Full Screen ↗</button>
       </footer>
     </section>
   </main>

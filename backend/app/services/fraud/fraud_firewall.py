@@ -1,9 +1,12 @@
 """Phase 2E: Integrated Deterministic Fraud Firewall combining Phases 2A-2D."""
 
+import json
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -39,6 +42,51 @@ from app.services.intelligence.vpa_reputation_engine import lookup_vpa_reputatio
 logger = get_logger(__name__)
 
 _UNTRUSTED_SOURCES = ("whatsapp", "sms", "telegram", "browser", "chrome_dom", "email", "unverified")
+
+# Recognized Indian NPCI/bank/app PSP handles (without leading '@').
+_KNOWN_PSP_HANDLES: Set[str] = {
+    "okaxis", "okhdfcbank", "okicici", "oksbi", "okbizaxis", "okbizhdfcbank",
+    "okbizicici", "okbizsbi", "ybl", "ibl", "axl", "paytm", "pthdfc", "ptaxis",
+    "ptsbi", "ptyes", "apl", "rapl", "yapl", "fkaxis", "sbi", "hdfcbank",
+    "icici", "axisb", "axisbank", "kotak", "kotakbank", "barodampay", "cnrb",
+    "pnb", "unionbank", "indianbank", "boi", "idfcfirst", "idfcbank", "indus",
+    "yesbank", "yescred", "yespay", "pz", "payzapp", "upi", "postbank", "airtel",
+    "airtelpaymentsbank", "mairtel", "jio", "jiofinance", "freecharge", "ikwik",
+    "mbk", "superyes", "naviaxis", "fam", "jupiteraxis", "slice", "federal",
+    "fbl", "rbl", "dbs", "hsbc", "sc", "aubank", "equitas", "centralbank", "iob",
+    "uco", "kbl", "kvb", "sib", "tmb", "citi", "cub", "bandhan", "mahb", "jkb",
+    "cred", "bizpay", "tapicici", "icicipay", "pingpay", "wasbi", "waicici",
+    "wahdfcbank", "waaxis", "timecosmos", "allbank", "hsbc", "nsdl", "dlb",
+}
+
+
+@lru_cache
+def _load_official_registry() -> Tuple[Dict[str, str], Set[str]]:
+    """Return (vpa -> trust_level, set_of_known_handles) from official_merchant_vpas.json."""
+    root = Path(__file__).resolve().parents[3]
+    candidates = (
+        root / "ml" / "datasets" / "reference" / "official_merchant_vpas.json",
+        root / "app" / "data" / "official_merchant_vpas.json",
+    )
+    path = next((p for p in candidates if p.exists()), None)
+    vpa_map: Dict[str, str] = {}
+    handles: Set[str] = set(_KNOWN_PSP_HANDLES)
+    if path is not None:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        for group_handles in payload.get("official_brand_psp_handles", {}).values():
+            for h in group_handles:
+                clean = str(h).strip().lstrip("@").lower()
+                if clean:
+                    handles.add(clean)
+        for item in payload.get("verified_public_official_vpas", []):
+            v = str(item.get("vpa", "")).strip().lower()
+            if v:
+                vpa_map[v] = "public_official"
+        for item in payload.get("representative_brand_merchants", []):
+            v = str(item.get("vpa", "")).strip().lower()
+            if v:
+                vpa_map[v] = "representative_merchant"
+    return vpa_map, handles
 
 
 def _is_untrusted_source(intent_source: str) -> bool:
@@ -91,6 +139,20 @@ def evaluate_fraud_firewall(
         score += 0.40
         force_block = True
 
+    # Rule 2b: Unknown / Unrecognized PSP Handle (catches @fakebank, @notabank, etc.)
+    official_vpa_map, known_handles = _load_official_registry()
+    pa_lower = (parsed_upi.fields.pa or "").strip().lower()
+    official_trust = official_vpa_map.get(pa_lower)
+    if pa_lower and "@" in pa_lower and vpa_validation is not None and vpa_validation.syntactically_valid:
+        psp_handle = pa_lower.split("@", 1)[1]
+        if psp_handle not in known_handles:
+            triggered_rules.append("UNKNOWN_PSP_HANDLE")
+            risk_indicators.append("UNKNOWN_PSP_HANDLE")
+            explanations.append(
+                f"PSP handle '@{psp_handle}' is not a recognized Indian NPCI/bank UPI handle — VPA may be fake."
+            )
+            score += 0.45
+
     # Rule 3: Suspicious Payment Intent (COLLECT / MANDATE) + Context
     if parsed_upi.intent_type in (UpiIntentType.COLLECT, UpiIntentType.MANDATE):
         triggered_rules.append("SUSPICIOUS_PAYMENT_INTENT")
@@ -131,22 +193,31 @@ def evaluate_fraud_firewall(
             explanations.append("VPA mixes multiple Unicode scripts (e.g., Latin + Cyrillic/Greek).")
             score += 0.25
 
-    # Rule 6: Brand Impersonation & Similarity (Phase 2C)
-    if brand_analysis is not None:
+    # Rule 6: Brand Impersonation & Official Registry Cross-Check (Phase 2C)
+    if official_trust is not None:
+        # Exact match in official_merchant_vpas.json (public_official or representative merchant)
+        triggered_rules.append("OFFICIAL_REGISTRY_MATCH")
+        risk_indicators.append(f"OFFICIAL_REGISTRY:{official_trust.upper()}")
+        explanations.append(
+            f"Exact match in curated {'public official' if official_trust == 'public_official' else 'merchant'} VPA registry."
+        )
+    elif brand_analysis is not None:
         if brand_analysis.status == "HIGH_SIMILARITY_SUSPICIOUS":
             triggered_rules.append("HIGH_BRAND_SIMILARITY_IMPERSONATION")
             risk_indicators.extend(brand_analysis.risk_indicators)
             explanations.append(
                 f"High impersonation similarity to '{brand_analysis.matched_brand}' ({brand_analysis.similarity_score:.1f}%)."
             )
-            score += 0.30
+            score += 0.35
         elif brand_analysis.status == "BRAND_SIMILARITY_DETECTED":
-            triggered_rules.append("BRAND_SIMILARITY_NOTICE")
+            # Unverified VPA claiming a major brand name NOT found in official registry
+            triggered_rules.append("UNVERIFIED_BRAND_VPA")
             risk_indicators.extend(brand_analysis.risk_indicators)
             explanations.append(
-                f"VPA resembles '{brand_analysis.matched_brand}', though similarity alone does not prove fraud."
+                f"VPA resembles '{brand_analysis.matched_brand}' ({brand_analysis.similarity_score:.1f}%) "
+                "but is NOT listed in the verified official merchant registry."
             )
-            score += 0.10
+            score += 0.30
 
     # Rule 7: Phase 2D Redis & Supabase VPA Reputation Lookup (only once per valid VPA)
     reputation: Optional[VpaReputationLookupResponse] = None

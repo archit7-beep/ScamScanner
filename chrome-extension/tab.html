@@ -10,12 +10,21 @@
 <body>
   <header class="app-header" role="banner">
     <a class="app-brand" href="popup.html" title="Back to home">
-      <div class="app-brand-circle">SS</div>
+      <div class="app-brand-circle" aria-hidden="true">
+        <img src="icons/logo.png" alt="" width="28" height="28">
+      </div>
       <h1 class="app-brand-title tracked">ScamScanner</h1>
     </a>
-    <span class="app-status-pill healthy" id="statusPill">● Healthy</span>
+    <nav class="app-paren-nav" aria-label="Primary">
+      <a href="popup.html">Home</a>
+      <a href="tab.html" class="is-current">Scan</a>
+      <a href="check.html">Check</a>
+      <a href="feed.html">Feed</a>
+      <a href="settings.html">Settings</a>
+    </nav>
     <div class="app-header-right">
-      <button class="app-fullscreen-btn" aria-label="Full screen">Full Screen ↗</button>
+      <button type="button" class="app-header-btn" id="headerWebsiteBtn">Website</button>
+      <span class="app-status-pill checking" id="statusPill">Checking…</span>
     </div>
   </header>
 
@@ -45,11 +54,6 @@
           <button class="app-chip" type="button" data-filter="clear">Clear <span class="chip-count" id="countClear">0</span></button>
         </div>
         <span class="app-item-count" id="itemCount">0 items</span>
-      </div>
-
-      <div class="app-demo-note" id="tabDemoNote">
-        <span class="app-demo-dot"></span>
-        <span>Example findings — scan this tab for live results</span>
       </div>
 
       <div class="app-scan-status" id="scanStatus" style="display:none;">
@@ -82,11 +86,11 @@
           <a href="popup.html">Home</a>
           <span class="app-version">live monitoring on</span>
         </div>
-        <button class="app-fullscreen-btn">Open Full Screen ↗</button>
       </footer>
     </section>
   </main>
 
+  <script src="jsQR.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
