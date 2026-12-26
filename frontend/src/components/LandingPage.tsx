@@ -1416,15 +1416,17 @@ export function LandingPage({ onLaunchApp, statsSummary }: LandingPageProps) {
                       <ReverseL />
                     </span>
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => setInstallPanel((p) => (p === 'chrome' ? null : 'chrome'))}
+                  <a
+                    href="https://github.com/archit7-beep/ScamScanner/releases/tag/v1.0.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInstallPanel('chrome')}
                     className="btn-secondary"
                   >
                     <Globe size={15} className="text-[#2563EB]" />
                     <span>Add to Chrome</span>
                     <ReverseL className="text-[#52525B]" />
-                  </button>
+                  </a>
                 </div>
 
                 {installPanel && (
