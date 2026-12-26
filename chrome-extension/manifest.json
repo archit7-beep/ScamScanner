@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "ScamScanner — UPI Fraud & QR Firewall",
   "version": "1.0.0",
+  "description": "Detect suspicious UPI IDs, payment links, and QR codes in real time before you pay.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

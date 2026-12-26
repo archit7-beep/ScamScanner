@@ -1470,7 +1470,8 @@ export function LandingPage({ onLaunchApp, statsSummary }: LandingPageProps) {
                           Open <span className="font-mono text-[#0A0A0A]">chrome://extensions</span>,
                           enable <strong>Developer mode</strong>, and click{' '}
                           <strong>Load unpacked</strong> on the repository&apos;s{' '}
-                          <span className="font-mono text-[#0A0A0A]">extension/</span> directory.
+                          <span className="font-mono text-[#0A0A0A]">chrome-extension/</span>{' '}
+                          directory.
                         </p>
                       </div>
                     )}
